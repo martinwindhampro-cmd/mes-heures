@@ -1,0 +1,59 @@
+/* Données enregistrées : plusieurs contrats, chacun avec ses journées et son planning.
+   Tout ce qui vient du stockage ou d'un fichier de sauvegarde passe par normalize. */
+(function (root) {
+  const C = typeof module !== 'undefined' ? require('./calc.js') : root.C;
+  const DATE = /^\d{4}-\d{2}-\d{2}$/, TIME = /^\d{2}:\d{2}$/, ID = /^[a-z0-9]{4,20}$/;
+
+  const newId = () => Math.random().toString(36).slice(2, 10).padEnd(8, '0');
+  const newWeek = () => ({ s: '08:00', e: '15:00', days: [true, true, true, true, true, false, false] });
+
+  function job(o) {
+    o = o || {};
+    const out = { id: typeof o.id === 'string' && ID.test(o.id) ? o.id : newId(), cfg: { ...C.DEFAULTS }, days: {}, plan: {},
+      rota: { on: false, n: 1, weeks: [newWeek(), newWeek(), newWeek(), newWeek()] } };
+    for (const k in C.DEFAULTS) {
+      const v = o.cfg && o.cfg[k], def = C.DEFAULTS[k];
+      if (k === 'kind') { if (Object.keys(C.KINDS).includes(v)) out.cfg[k] = v; }
+      else if (['from', 'to', 'flex'].includes(k)) { if (typeof v === 'string' && DATE.test(v)) out.cfg[k] = v; }
+      else if (typeof def === 'number') { if (Number.isFinite(v) && v >= 0) out.cfg[k] = v; }
+      else if (typeof v === 'string') out.cfg[k] = v.slice(0, 80);
+    }
+    for (const k in o.days || {}) {
+      const d = o.days[k];
+      if (!DATE.test(k) || !d || !Number.isFinite(d.s) || !Number.isFinite(d.e)) continue;
+      out.days[k] = { date: k, s: d.s, e: d.e, cut: Number.isFinite(d.cut) ? d.cut : 0,
+        base: Number.isFinite(d.base) ? d.base : null,
+        unpaid: d.unpaid === 'all' || Number.isFinite(d.unpaid) ? d.unpaid : null };
+    }
+    for (const k in o.plan || {}) {
+      const p = o.plan[k];
+      if (!DATE.test(k) || !p) continue;
+      if (p.off) out.plan[k] = { off: true };
+      else if (TIME.test(p.s) && TIME.test(p.e)) out.plan[k] = { s: p.s, e: p.e };
+    }
+    const r = o.rota;
+    if (r) {
+      out.rota.on = r.on === true;
+      if ([1, 2, 3, 4].includes(r.n)) out.rota.n = r.n;
+      out.rota.weeks.forEach((w, i) => {
+        const x = r.weeks && r.weeks[i];
+        if (!x) return;
+        for (const f of ['s', 'e']) if (x[f] === '' || TIME.test(x[f])) w[f] = x[f];
+        if (Array.isArray(x.days)) w.days = w.days.map((v, j) => x.days[j] === true);
+      });
+    }
+    return out;
+  }
+
+  /* L'ancien format (un seul contrat, à la racine) devient le premier contrat. */
+  function normalize(raw) {
+    let list = [];
+    if (raw && Array.isArray(raw.jobs)) list = raw.jobs.map(job);
+    else if (raw && raw.cfg && raw.days) list = [job(raw)];
+    const current = list.some(j => j.id === (raw && raw.current)) ? raw.current : list[0] ? list[0].id : '';
+    return { v: 2, current, jobs: list };
+  }
+
+  const D = { normalize, newJob: cfg => job({ cfg }) };
+  if (typeof module !== 'undefined') module.exports = D; else root.D = D;
+})(this);
