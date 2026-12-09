@@ -147,6 +147,26 @@
     return { found: out, perks, score: Object.keys(out).length };
   }
 
-  const C_ = { parse, date };
+  /* Lecture d'une fiche de paie : mois, heures payées, brut, net. Les valeurs sont toujours relues par l'utilisateur. */
+  const AMOUNT = '((?:\\d{1,3}(?:[\\s\\u00a0]\\d{3})+|\\d{1,6})[.,]\\d{2})(?!\\d)';
+  function slip(raw) {
+    const flat = String(raw || '').replace(/\r/g, '').replace(/[ \t ]+/g, ' ').replace(/\n+/g, ' ').replace(/\s+/g, ' ');
+    const out = {}, put = (k, v) => { if (v && !(k in out)) out[k] = v; };
+    const m = flat.match(/p[ée]riode[^0-9]{0,20}(?:du\s*)?\d{1,2}\s*[\/.\-]\s*\d{1,2}\s*[\/.\-]\s*\d{2,4}\s*(?:au|[àa])\s*(\d{1,2}\s*[\/.\-]\s*\d{1,2}\s*[\/.\-]\s*\d{2,4})/i);
+    let mo = m && date(m[1]);
+    if (!mo) {
+      const w = flat.match(/(janvier|f[ée]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[ée]cembre)\s+(20\d{2})/i);
+      if (w) mo = `${w[2]}-${pad(MONTHS[w[1].toLowerCase()] || MONTHS[w[1].toLowerCase().replace('é', 'e').replace('û', 'u')] || 0)}-01`;
+    }
+    if (mo && /^\d{4}-(0[1-9]|1[0-2])/.test(mo)) put('month', mo.slice(0, 7));
+    const amount = rx => { const k = flat.match(new RegExp(rx + '\\s*:?\\s*(?:eur|euros|€)?\\s*' + AMOUNT, 'i')); return k ? num(k[1]) : 0; };
+    put('net', amount('net [àa] payer avant imp[ôo]t(?: sur le revenu)?') || amount('net pay[ée]') || amount('net [àa] payer'));
+    put('brut', amount('(?:salaire|total) brut') || amount('brut'));
+    const h = flat.match(/(?:heures? (?:normales?|travaill[ée]es?|pay[ée]es?)|nombre d'heures|salaire de base)\s*:?\s*(\d{1,3}[.,]\d{2})(?!\d)/i);
+    if (h && num(h[1]) > 0 && num(h[1]) < 400) put('h', num(h[1]));
+    return { found: out, score: Object.keys(out).length };
+  }
+
+  const C_ = { parse, slip, date };
   if (typeof module !== 'undefined') module.exports = C_; else root.CT = C_;
 })(this);

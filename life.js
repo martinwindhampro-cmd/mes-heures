@@ -27,7 +27,7 @@
 
   /* ---------- Types de jour ---------- */
   /* Absences que l'on peut noter à la main. */
-  const ABS = { conge: 'Congé payé', maladie: 'Maladie', absence: 'Absence' };
+  const ABS = { conge: 'Congé payé', maladie: 'Maladie', absence: 'Absence', recup: 'Récupération' };
 
   /* Le contrat couvre-t-il cette date ? (la souplesse d'une mission n'est pas comptée) */
   const inContract = (cfg, date) => (!cfg.from || date >= cfg.from) && (!cfg.to || date <= cfg.to);
@@ -61,7 +61,7 @@
   }
 
   function monthCounts(cells) {
-    const n = { worked: 0, miss: 0, plan: 0, rest: 0, holiday: 0, conge: 0, maladie: 0, absence: 0, none: 0 };
+    const n = { worked: 0, miss: 0, plan: 0, rest: 0, holiday: 0, conge: 0, maladie: 0, absence: 0, recup: 0, none: 0 };
     for (const c of cells) if (c.in) n[c.kind]++;
     return n;
   }
@@ -95,9 +95,40 @@
       return {
         month: m, days: all.filter(d => inside(d.date)).length, worked: t.worked, extra: t.extra, unpaid: t.unpaid,
         net: C.netParts(t.basePaid, cfg).total, netAll: C.netParts(t.baseAll, cfg).total,
-        conge: count('conge'), maladie: count('maladie'), absence: count('absence')
+        conge: count('conge'), maladie: count('maladie'), absence: count('absence'), recup: count('recup')
       };
     });
+  }
+
+  /* ---------- Compteur d'heures (annualisation, heures à récupérer) ---------- */
+  const nextYear = date => { const d = C.parse(date); d.setFullYear(d.getFullYear() + 1); return C.addDays(C.iso(d), -1); };
+  /* Période suivie : un an depuis annualFrom (ou le début du contrat), au plus jusqu'à la fin du contrat.
+     Heures à récupérer = heures en plus non payées − journées de récupération prises. */
+  function counter(job, plan, today) {
+    const cfg = job.cfg, start = cfg.annualFrom || cfg.from;
+    if (!start) return null;
+    const yearEnd = nextYear(start), end = cfg.to && cfg.to < yearEnd ? cfg.to : yearEnd;
+    let worked = 0, extra = 0, taken = 0, planned = 0;
+    for (const d in job.days) if (d >= start && d <= end) { const s = C.split(job.days[d], plan, cfg); worked += s.worked; extra += s.unpaid; }
+    for (const d in job.abs || {}) if (job.abs[d].k === 'recup' && d >= start && d <= end) {
+      const m = plan[d] && !plan[d].off ? C.planMinutes(plan[d], cfg.cut) : cfg.dayBase;
+      if (d <= today) taken += m; else planned += m;
+    }
+    const target = (cfg.annualHours || 0) * 60, from = today > start ? today : start;
+    const weeksLeft = end > from ? Math.ceil((C.parse(end) - C.parse(from)) / 864e5 / 7) : 0;
+    return { start, end, worked, extra, taken, planned, balance: extra - taken, target, remaining: target - worked, weeksLeft, perWeek: target && weeksLeft ? (target - worked) / weeksLeft : null };
+  }
+  /* Temps partiel : heures complémentaires de chaque semaine (au-delà du contrat) et limite légale habituelle de 10 %. */
+  function complementary(weeks, cfg) {
+    const base = cfg.week * 60, limit = Math.round(base * 0.1);
+    return weeks.map(w => ({ start: w.start, over: Math.max(0, w.worked - base), limit, high: w.worked - base > limit })).filter(w => w.over > 0);
+  }
+
+  /* ---------- Frais et avantages du mois ---------- */
+  function fees(job, month) {
+    const c = job.cfg, n = Object.keys(job.days).filter(d => d.startsWith(month) && C.worked(job.days[d]) > 0).length;
+    const km = (c.kmDay || 0) * n, kmPay = km * (c.kmRate || 0), meals = (c.mealVal || 0) * n, mealEmp = meals * (c.mealShare || 0) / 100, basket = (c.panier || 0) * n;
+    return { days: n, km, kmPay, meals, mealEmp, mealOwn: meals - mealEmp, basket, total: kmPay + mealEmp + basket };
   }
 
   /* ---------- Idées de congés ---------- */
@@ -144,6 +175,6 @@
     });
   }
 
-  const L = { easter, holidays, holiday, ABS, DAYS, dow, inContract, isWorkday, dayKind, monthGrid, monthCounts, monthsSince, leave, history, ideas };
+  const L = { easter, holidays, holiday, ABS, DAYS, dow, inContract, isWorkday, dayKind, monthGrid, monthCounts, monthsSince, leave, history, counter, complementary, fees, ideas };
   if (typeof module !== 'undefined') module.exports = L; else root.L = L;
 })(this);

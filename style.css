@@ -153,3 +153,22 @@ nav svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;st
 .hist .head{align-items:baseline}
 .sect{font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut);margin:20px 4px -4px}
 .todo{border-left:4px solid var(--warn)}
+
+/* compteur, objectif, papiers */
+.k-recup{background:#0d9488;color:#fff}
+.dot.k-recup{background:#0d9488}
+.goal .head{align-items:center}
+.acts{display:flex;gap:6px;align-items:center}
+.subnav .seg button{font-size:12.5px;padding:10px 0}
+
+/* export PDF : seul le récapitulatif s'imprime */
+#report{display:none}
+.small-print{font-size:11px;color:#555;margin-top:18px}
+@media print{
+  body>*:not(#report){display:none!important}
+  #report{display:block;color:#000;background:#fff;font:12px/1.45 system-ui,sans-serif;padding:0}
+  #report h1{font-size:20px;margin:0 0 2px}#report h2{font-size:14px;margin:18px 0 6px}
+  #report table{width:100%;border-collapse:collapse}
+  #report td,#report th{border-bottom:1px solid #bbb;padding:4px 6px;text-align:left;font-weight:normal}
+  #report th{font-weight:700;border-bottom:2px solid #000}
+}

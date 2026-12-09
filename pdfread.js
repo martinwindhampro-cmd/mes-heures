@@ -26,9 +26,27 @@ const PDFRead = (() => {
     return t;
   }
 
+  /* Photo ou capture d'un document : lue directement par la reconnaissance des caractères. */
+  async function readImage(file, say) {
+    say('Préparation de la lecture…', 0.05);
+    await load('vendor/tesseract.min.js');
+    const bmp = await createImageBitmap(file), k = Math.min(1, 3200 / Math.max(bmp.width, bmp.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(bmp.width * k); canvas.height = Math.round(bmp.height * k);
+    canvas.getContext('2d').drawImage(bmp, 0, 0, canvas.width, canvas.height);
+    const worker = await Tesseract.createWorker('fra', 1, {
+      workerPath: 'vendor/worker.min.js', corePath: 'vendor/', langPath: 'vendor/', gzip: false,
+      logger: m => { if (m.status === 'recognizing text') say('Lecture de l’image…', 0.1 + 0.85 * m.progress); }
+    });
+    try { var text = (await worker.recognize(canvas)).data.text; } finally { await worker.terminate(); canvas.width = canvas.height = 0; }
+    say('Terminé', 1);
+    return { text, ocr: true, pages: 1 };
+  }
+
   /* progress(message, fraction 0..1) ; renvoie { text, ocr, pages } */
   async function read(file, progress) {
     const say = progress || (() => {});
+    if (/^image\//.test(file.type)) return readImage(file, say);
     say('Ouverture du PDF…', 0.02);
     const doc = await open(file);
     let text = '';

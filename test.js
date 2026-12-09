@@ -311,4 +311,31 @@ assert.strictEqual(D.normalize({ jobs: [{ id: 'abcd1234', slips: { 'x': { h: 1 }
 const au = D.normalize({ jobs: [{ id: 'abcd1234', days: { '2026-12-01': { s: 1, e: 2, auto: true }, '2026-12-02': { s: 1, e: 2 } } }] }).jobs[0].days;
 assert.deepStrictEqual([au['2026-12-01'].auto, au['2026-12-02'].auto], [true, undefined]);
 
+/* ---- Compteur d'heures, temps partiel, frais ---- */
+const mk2 = (date, s, e, base, unpaid) => ({ ...C.manual(date, s, e, 0), base, unpaid, mod: 1 });
+const cj = D.normalize({ jobs: [{ id: 'cnt00001', cfg: { from: '2026-01-05', week: 35, dayBase: 420, annual: 1, annualHours: 1600, kmDay: 20, kmRate: 0.5, mealVal: 9, mealShare: 60, panier: 3 },
+  days: { '2026-01-05': mk2('2026-01-05', '08:00', '16:00', 420, 'all'), '2026-01-06': mk2('2026-01-06', '08:00', '15:30', 420, 30), '2026-01-07': mk2('2026-01-07', '08:00', '15:00', 420, 'all') },
+  abs: { '2026-01-09': { k: 'recup', mod: 1 }, '2026-02-02': { k: 'recup', mod: 1 } } }] }).jobs[0];
+const ct = L.counter(cj, {}, '2026-01-20');
+assert.deepStrictEqual([ct.extra, ct.taken, ct.planned, ct.balance, ct.worked], [60 + 30, 420, 420, 90 - 420, 480 + 450 + 420]);   // 1 h + 30 min non payées ; 1 récup prise, 1 à venir
+assert.strictEqual(ct.end, '2027-01-04');
+assert.ok(ct.weeksLeft > 40 && Math.abs(ct.perWeek - (1600 * 60 - ct.worked) / ct.weeksLeft) < 1e-9);
+assert.strictEqual(L.counter(D.normalize({ jobs: [{ id: 'cnt00002', cfg: {} }] }).jobs[0], {}, '2026-01-20'), null);
+const co = L.complementary([{ start: '2026-01-05', worked: 20 * 60 }, { start: '2026-01-12', worked: 24 * 60 }, { start: '2026-01-19', worked: 18 * 60 }], { week: 20 });
+assert.deepStrictEqual(co.map(x => [x.start, x.over, x.limit, x.high]), [['2026-01-12', 240, 120, true]]);
+const fe = L.fees(cj, '2026-01');
+assert.deepStrictEqual([fe.days, fe.km, fe.kmPay, fe.meals, fe.mealEmp, fe.basket], [3, 60, 30, 27, 16.2, 9]);
+assert.ok(Math.abs(fe.total - (30 + 16.2 + 9)) < 1e-9);
+assert.strictEqual(L.fees(cj, '2026-03').days, 0);
+assert.strictEqual(L.history(cj, {})[0].recup, 1);
+
+/* ---- Fiche de paie ---- */
+const NL = String.fromCharCode(10);
+const sp = CT.slip(['BULLETIN DE PAIE', 'Période : du 01/11/2026 au 30/11/2026', 'Salaire de base 151,67 12,51 1 897,36', 'Total brut 1 897,36', 'Cotisations 415,20', 'Net à payer avant impôt 1 482,16', 'Net payé 1 482,16'].join(NL)).found;
+assert.deepStrictEqual([sp.month, sp.h, sp.brut, sp.net], ['2026-11', 151.67, 1897.36, 1482.16]);
+const sp2 = CT.slip('Bulletin de paie du mois de Décembre 2026' + NL + 'Heures travaillées : 87.50' + NL + 'Salaire brut : 1094.75 €' + NL + 'NET A PAYER : 861.20 €').found;
+assert.deepStrictEqual([sp2.month, sp2.h, sp2.brut, sp2.net], ['2026-12', 87.5, 1094.75, 861.2]);
+assert.deepStrictEqual(CT.slip('Une recette de tarte aux pommes').found, {});
+assert.deepStrictEqual(CT.slip('').found, {});
+
 console.log('TOUT EST OK');

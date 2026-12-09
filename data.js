@@ -14,7 +14,7 @@
     for (const k in C.DEFAULTS) {
       const v = o.cfg && o.cfg[k], def = C.DEFAULTS[k];
       if (k === 'kind') { if (Object.keys(C.KINDS).includes(v)) out.cfg[k] = v; }
-      else if (['from', 'to', 'flex', 'autoSince'].includes(k)) { if (typeof v === 'string' && DATE.test(v)) out.cfg[k] = v; }
+      else if (['from', 'to', 'flex', 'autoSince', 'annualFrom'].includes(k)) { if (typeof v === 'string' && DATE.test(v)) out.cfg[k] = v; }
       else if (typeof def === 'number') { if (Number.isFinite(v) && v >= 0) out.cfg[k] = v; }
       else if (typeof v === 'string') out.cfg[k] = v.slice(0, 80);
     }
@@ -28,7 +28,7 @@
     }
     for (const k in o.abs || {}) {
       const a = o.abs[k];
-      if (DATE.test(k) && a && ['conge', 'maladie', 'absence'].includes(a.k)) out.abs[k] = { k: a.k, mod: Number.isFinite(a.mod) ? a.mod : 0 };
+      if (DATE.test(k) && a && ['conge', 'maladie', 'absence', 'recup'].includes(a.k)) out.abs[k] = { k: a.k, mod: Number.isFinite(a.mod) ? a.mod : 0 };
     }
     for (const k in o.slips || {}) {
       const x = o.slips[k], n = v => Number.isFinite(v) && v >= 0 && v < 1e6 ? v : '';

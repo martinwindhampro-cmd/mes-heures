@@ -6,7 +6,9 @@
     week: 35, dayBase: 420, cut: 0, tier: 8, maj1: 25, maj2: 50,
     place: '', convention: '', trial: '', monthly: 0, cpRate: 0, cpOpen: 0,
     entry: 'day', autoSince: '', remind: '', remindDow: 6,
-    premOn: 0, nightFrom: '21:00', nightTo: '06:00', nightPct: 25, sunPct: 25, holPct: 100
+    premOn: 0, nightFrom: '21:00', nightTo: '06:00', nightPct: 25, sunPct: 25, holPct: 100,
+    annual: 0, annualHours: 0, annualFrom: '',
+    kmDay: 0, kmRate: 0, mealVal: 0, mealShare: 50, panier: 0, goal: 0
   };
   const KINDS = {
     interim: { label: 'Intérim', bonus: 'Prime de fin de mission', ifm: 10, iccp: 10, cp: 0 },

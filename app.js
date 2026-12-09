@@ -206,10 +206,11 @@ function planForecast() {
 }
 
 /* ---------- Bilan ---------- */
-const SUMS = [['month', 'Ce mois'], ['hist', 'Historique'], ['all', 'Contrat']];
+const SUMS = [['month', 'Ce mois'], ['hist', 'Historique'], ['count', 'Compteur'], ['all', 'Contrat']];
 function vSum() {
   period = sub.sum === 'all' ? 'all' : 'month';
   if (sub.sum === 'hist') return vHist();
+  if (sub.sum === 'count') return vCounter();
   const inside = period === 'month' ? d => d.startsWith(month) : () => true;
   const plan = sched();
   const t = C.totals(list(), plan, J.cfg, inside);
@@ -222,10 +223,10 @@ function vSum() {
     <div class="hero"><small>Net à toucher · ${name}</small><b>${eur(p.total)}</b><small>${dur(t.paid)} payées · ${eur(C.money(t.basePaid, J.cfg).brut)} brut</small>
       <p><span>Si tout était payé</span><strong>${eur(a.total)}</strong></p></div>
     <div class="card"><h2>Détail</h2>${supPills(t)}${money(t.basePaid, t.baseAll, t.paid, t.worked)}${t.prem > 0.005 ? `<p class="mut" style="margin-top:10px">Dont majorations (nuit, dimanche, férié) : ${eur(C.netParts(t.prem, J.cfg).total)} net</p>` : ''}</div>
-    ${period === 'month' ? vSlip(t) : ''}
+    ${period === 'month' ? vFees() + vSlip(t) : ''}
     ${whole ? '' : `<div class="card">${forecastCard(inside, 'Prévu au planning', period === 'month' ? month + '-28' : J.cfg.to)}</div>`}
     <div class="card"><h2>Par semaine</h2>${weeks ? `<table><tr><th>Semaine du</th><th>Travaillé</th><th>Non payé</th><th>Net</th></tr>${weeks}</table>` : '<p class="mut">Aucune journée sur cette période.</p>'}</div>
-    <div class="card"><button data-a="csv" style="width:100%">Exporter mes heures (Excel)</button></div>
+    ${period === 'month' ? vExport() : '<div class="card"><button data-a="csv" style="width:100%">Exporter mes heures (tableur)</button></div>'}
     <p class="mut" style="margin-top:14px">Estimation : net à ${J.cfg.net} % du brut ; au-delà de ${J.cfg.week} h par semaine, +${J.cfg.maj1} % sur les ${J.cfg.tier} premières heures puis +${J.cfg.maj2} %. ${J.cfg.premOn ? 'Majorations de nuit, dimanche et férié incluses.' : 'Majorations de nuit, dimanche et férié non comptées (réglage dans le Profil).'} Acomptes non comptés. Seule la fiche de paie fait foi.</p>`;
 }
 
@@ -385,9 +386,146 @@ function vSlip(t) {
     <p class="mut" style="margin-top:10px">Ces écarts sont des pistes, pas une preuve : seule la fiche fait foi. En cas de doute, montrez ce tableau à votre employeur.</p></div>`;
 }
 
+/* ---------- Compteur d'heures ---------- */
+const signed = m => (m < 0 ? '−' : '') + dur(Math.abs(m));
+function vCounter() {
+  const c = J.cfg, plan = sched(), ct = L.counter(J, plan, today());
+  const head = `<h1>Bilan</h1>${subnav('sum', SUMS)}`;
+  if (!ct) return head + '<div class="card empty">Indiquez la date de début du contrat (Profil › Contrat) pour suivre vos heures.</div>';
+  let html = head + `<div class="hero"><small>Heures à récupérer</small><b>${signed(ct.balance)}</b><small>${dur(ct.extra)} en plus non payées · ${dur(ct.taken)} récupérées${ct.planned ? ` · ${dur(ct.planned)} posées à venir` : ''}</small></div>
+    <div class="card"><h2>Récupérer des heures</h2><p class="mut" style="margin-bottom:10px">Les heures en plus non payées s’accumulent ici. Pour en récupérer, touchez un jour dans le calendrier, puis « Récupération » : le compteur baisse de la durée prévue ce jour-là. Période suivie : du ${esc(short(ct.start))} au ${esc(short(ct.end))}.</p>
+      <button class="main big" style="margin-top:0" data-a="tab" data-t="home">Ouvrir le calendrier</button></div>
+    <div class="card"><h2>Contrat annualisé</h2><p class="question" style="margin-top:0">Vos heures se comptent sur l’année ?</p>${seg('annual', [[1, 'Oui'], [0, 'Non']], c.annual ? 1 : 0)}`;
+  if (c.annual) {
+    html += `<div class="row">${field('annualHours', 'Heures de l’année (contrat)')}${field('annualFrom', 'Début de la période', 'date')}</div>`;
+    if (ct.target) {
+      const pct = Math.min(100, Math.round(ct.worked / ct.target * 100));
+      html += `<div class="bar"><i style="width:${Math.max(2, pct)}%"></i></div><p style="margin-top:10px"><b>${dur(ct.worked)}</b> faites sur ${dur(ct.target)}</p>
+        <p class="mut">${ct.remaining <= 0 ? `Vous avez dépassé de ${dur(-ct.remaining)} : les heures en plus sont à compter.` : ct.weeksLeft ? `Il reste ${dur(ct.remaining)} sur ${ct.weeksLeft} semaine${ct.weeksLeft > 1 ? 's' : ''}, soit ${dur(Math.round(ct.perWeek))} par semaine en moyenne.` : `Il manque ${dur(ct.remaining)} : la période est terminée.`}</p>`;
+    }
+    html += '<p class="mut" style="margin-top:8px">Le salaire reste calculé semaine par semaine dans l’appli : ce compteur sert de suivi.</p>';
+  }
+  html += '</div>';
+  if (c.week > 0 && c.week < 35) {
+    const weeks = L.complementary(C.totals(list(), plan, c).weeks, c).slice(-8).reverse();
+    html += `<div class="card"><h2>Heures complémentaires</h2><p class="mut" style="margin-bottom:8px">Temps partiel : les heures au-delà de ${fr(c.week)} h par semaine. La limite habituelle est de 10 % du contrat, soit ${dur(Math.round(c.week * 6))} par semaine (une convention peut aller plus loin).</p>
+      ${weeks.length ? weeks.map(w => `<div class="item"><div class="head"><span>Semaine du ${esc(short(w.start))}</span><span class="pill ${w.high ? 'no' : 'ok'}">${dur(w.over)}${w.high ? ' · au-dessus de la limite' : ''}</span></div></div>`).join('') : '<p class="mut">Aucune pour l’instant.</p>'}</div>`;
+  }
+  return html;
+}
+
+/* ---------- Frais et avantages ---------- */
+const feesOn = c => c.kmDay > 0 || c.mealVal > 0 || c.panier > 0;
+function vFees() {
+  const c = J.cfg;
+  if (!feesOn(c)) return `<div class="card"><h2>Frais et avantages</h2><p class="mut" style="margin-bottom:10px">Trajets, titres-restaurant, paniers : ajoutez-les pour voir leur total chaque mois.</p><button style="width:100%" data-a="goprof" data-s="pay">Ajouter mes frais</button></div>`;
+  const f = L.fees(J, month), rows = [];
+  if (c.kmDay > 0) rows.push([`Trajet : ${fr(f.km)} km × ${fr(c.kmRate)} €`, f.kmPay]);
+  if (c.mealVal > 0) rows.push([`Titres-restaurant : ${f.days} × ${eur(c.mealVal)}, part employeur ${fr(c.mealShare)} %`, f.mealEmp]);
+  if (c.panier > 0) rows.push([`Paniers : ${f.days} × ${eur(c.panier)}`, f.basket]);
+  return `<div class="card"><h2>Frais et avantages</h2><p class="mut" style="margin-bottom:8px">${f.days} jour${f.days > 1 ? 's' : ''} travaillé${f.days > 1 ? 's' : ''} ce mois-ci.</p>
+    <table>${rows.map(([a, b]) => `<tr><td>${a}</td><td>${eur(b)}</td></tr>`).join('')}<tr class="total"><td>Total du mois</td><td class="green">${eur(f.total)}</td></tr></table>
+    ${c.mealVal > 0 ? `<p class="mut" style="margin-top:8px">Votre part des titres-restaurant : ${eur(f.mealOwn)}.</p>` : ''}<p class="mut">Hors salaire : non compté dans le net ci-dessus.</p></div>`;
+}
+const vFeesCfg = () => `<div class="card"><h2>Frais et avantages</h2><div class="row" style="margin-top:0">${field('kmDay', 'Trajet aller-retour (km par jour)')}${field('kmRate', 'Indemnité € par km')}</div>
+    <div class="row">${field('mealVal', 'Titre-restaurant (valeur €)')}${field('mealShare', 'Part employeur %')}</div><div class="row">${field('panier', 'Panier repas (€ par jour)')}</div>
+    <p class="mut" style="margin-top:8px">Comptés pour chaque journée travaillée et affichés dans le Bilan, avec un total par mois. Laissez 0 ce qui ne vous concerne pas.</p></div>
+  <div class="card"><h2>Objectif de revenu</h2><div class="row" style="margin-top:0">${field('goal', 'Net visé par mois (€)')}</div>
+    <p class="mut" style="margin-top:8px">Facultatif : l’accueil vous dit combien il manque pour l’atteindre, et combien d’heures cela représente. 0 pour ne rien afficher.</p></div>`;
+
+/* ---------- Objectif de revenu ---------- */
+function vGoal(net) {
+  const c = J.cfg;
+  if (!(c.goal > 0)) return '';
+  const perHour = c.rate * (1 + c.ifm / 100) * (1 + c.iccp / 100) * c.net / 100;
+  const hours = m => perHour > 0 ? ` (environ ${dur(Math.ceil(m / perHour * 4) * 15)} de plus)` : '';
+  const current = month === today().slice(0, 7);
+  const fut = current ? C.netParts(C.forecast(sched(), c, d => d.startsWith(month) && d > today()).base, c).total : 0;
+  const left = c.goal - net, rest = c.goal - net - fut, pct = Math.min(100, Math.round(net / c.goal * 100));
+  const msg = left <= 0 ? `Objectif atteint : ${eur(net)} sur ${eur(c.goal)}.` : `Il manque ${eur(left)} pour atteindre ${eur(c.goal)}${hours(left)}.`;
+  const plan = left > 0 && current ? (rest <= 0 ? 'Avec votre planning à venir, vous y serez.' : `Avec votre planning à venir, il manquera encore ${eur(rest)}${hours(rest)}.`) : '';
+  return `<div class="card goal"><div class="head"><h2 style="margin:0">Mon objectif</h2><span class="pill ${left <= 0 ? 'ok' : ''}">${pct} %</span></div><div class="bar"><i style="width:${Math.max(2, pct)}%"></i></div>
+    <p style="margin-top:10px"><b>${msg}</b></p>${plan ? `<p class="mut">${plan}</p>` : ''}</div>`;
+}
+
+/* ---------- Export du mois ---------- */
+function reportHtml(m) {
+  const c = J.cfg, plan = sched(), days = list().filter(d => d.date.startsWith(m)), t = C.totals(list(), plan, c, d => d.startsWith(m));
+  const brut = C.money(t.basePaid, c).brut, net = C.netParts(t.basePaid, c).total, f = L.fees(J, m), sl = J.slips[m];
+  const rows = days.map(d => { const s = C.split(d, plan, c); return { date: d.date, a: `${clockOf(d.s)} – ${clockOf(d.e)}`, b: dur(s.worked), x: s.extra ? dur(s.extra) + (s.unpaid ? ` (dont ${dur(s.unpaid)} non payées)` : '') : '', r: d.auto ? 'Horaires prévus' : '' }; });
+  for (const d of Object.keys(J.abs).filter(d => d.startsWith(m))) rows.push({ date: d, a: '', b: '', x: '', r: L.ABS[J.abs[d].k] });
+  rows.sort((x, y) => x.date < y.date ? -1 : 1);
+  const line = [jobName(J), C.KINDS[c.kind].label, c.client, c.place].filter(Boolean).map(esc).join(' · ');
+  return `<h1>Récapitulatif d’heures de travail</h1><h2>${esc(cap(mlabel(m)))}</h2><p>${line}<br>Taux horaire brut : ${eur(c.rate)}</p>
+    <table><tr><th>Date</th><th>Horaires</th><th>Durée</th><th>Heures sup</th><th>Remarque</th></tr>
+    ${rows.map(r => `<tr><td>${esc(dlabel(r.date, { weekday: 'short', day: 'numeric', month: 'short' }))}</td><td>${r.a}</td><td>${r.b}</td><td>${esc(r.x)}</td><td>${esc(r.r)}</td></tr>`).join('') || '<tr><td colspan="5">Aucune journée.</td></tr>'}</table>
+    <h2>Totaux</h2><table><tr><td>Heures travaillées</td><td>${dur(t.worked)}</td></tr><tr><td>Heures payées</td><td>${dur(t.paid)}</td></tr>${t.unpaid ? `<tr><td>Heures en plus non payées</td><td>${dur(t.unpaid)}</td></tr>` : ''}
+    <tr><td>Salaire brut estimé</td><td>${eur(brut)}</td></tr><tr><td>Salaire net estimé</td><td>${eur(net)}</td></tr>
+    ${feesOn(c) ? `<tr><td>Frais et avantages</td><td>${eur(f.total)}</td></tr>` : ''}
+    ${sl && (sl.net !== '' || sl.brut !== '') ? `<tr><td>Fiche de paie : brut / net</td><td>${sl.brut === '' ? '—' : eur(sl.brut)} / ${sl.net === '' ? '—' : eur(sl.net)}</td></tr>` : ''}</table>
+    <p class="small-print">Document établi par le salarié à partir de ses propres relevés (application Mes Heures), le ${esc(dlabel(today(), { day: 'numeric', month: 'long', year: 'numeric' }))}. Les montants sont des estimations : seule la fiche de paie fait foi.</p>`;
+}
+function vExport() {
+  return `<div class="card"><h2>Exporter ce mois</h2><p class="mut" style="margin-bottom:10px">Pour un litige, un dossier de location ou un prêt.</p>
+    <div class="row" style="margin-top:0"><button class="main" data-a="pdf">PDF du mois</button><button data-a="csv" data-m="${month}">Tableur du mois</button></div>
+    <button class="link" style="color:var(--mut)" data-a="csv">Tableur de tout le contrat</button></div>`;
+}
+
+/* ---------- Papiers (coffre à documents) ---------- */
+let docs = [], docsFor = '', dtype = 'paie', dimp = null;
+async function loadDocs() {
+  try { docs = await Vault.list(J.id); docErr = ''; } catch { docs = []; docErr = 'Le coffre n’est pas disponible sur ce navigateur (navigation privée ?).'; }
+  if (tab === 'prof' && sub.prof === 'docs' && !N) redraw();
+}
+let docErr = '';
+const DTYPES = [['paie', 'Fiche de paie'], ['contrat', 'Contrat'], ['autre', 'Autre']];
+const DTXT = {
+  paie: 'L’appli lit le mois, les heures, le brut et le net de la fiche, puis remplit le contrôle de paie du Bilan. Vous relisez avant d’enregistrer.',
+  contrat: 'Le contrat est lu comme dans « Contrat », puis gardé ici.',
+  autre: 'Le fichier est simplement gardé ici : attestation, certificat, courrier…'
+};
+const sizeOf = n => n > 1e6 ? fr(Math.round(n / 1e5) / 10) + ' Mo' : Math.max(1, Math.round(n / 1024)) + ' Ko';
+function vDocForm() {
+  if (!dimp) return `<div class="card"><h2>Ajouter un document</h2>${seg('dtype', DTYPES, dtype)}<p class="mut" style="margin-top:10px">${DTXT[dtype]}</p>
+    <button class="main big" data-a="pickdoc">Choisir un PDF ou une photo</button></div>`;
+  if (dimp.busy) return `<div class="card"><h2>Lecture en cours…</h2><p class="mut">${esc(dimp.msg)}</p><div class="bar"><i style="width:${Math.round(dimp.pct * 100)}%"></i></div></div>`;
+  if (dimp.err) return `<div class="card"><h2>Ajout impossible</h2><p class="mut">${esc(dimp.err)}</p><button data-a="dropdoc" style="width:100%;margin-top:12px">Fermer</button></div>`;
+  const f = dimp.found, empty = !Object.keys(f).length;
+  const inp = (id, label, v) => `<label>${label}<input id="${id}" type="number" step="any" min="0" inputmode="decimal" value="${v === undefined ? '' : v}"></label>`;
+  return `<div class="card"><h2>Fiche de paie lue</h2><p class="mut" style="margin-bottom:10px">${empty ? 'Je n’ai rien pu lire : remplissez à la main, ou enregistrez seulement le fichier.' : 'Relisez les chiffres, corrigez si besoin.'}${dimp.ocr && !empty ? ' Document scanné : vérifiez bien.' : ''}</p>
+    <div class="row" style="margin-top:0"><label>Mois<input id="d-month" type="month" value="${esc(f.month || today().slice(0, 7))}"></label></div>
+    <div class="row">${inp('d-h', 'Heures payées', f.h)}${inp('d-brut', 'Brut €', f.brut)}${inp('d-net', 'Net payé €', f.net)}</div>
+    <button class="main big" data-a="savedoc">Enregistrer</button><button class="link" style="color:var(--mut)" data-a="dropdoc">Annuler</button></div>`;
+}
+function vDocs() {
+  if (docsFor !== J.id) { docsFor = J.id; loadDocs(); }
+  const label = d => d.type === 'paie' ? `Fiche de paie · ${esc(cap(mlabel(d.month)))}` : d.type === 'contrat' ? 'Contrat' + (d.month ? ` · ${esc(cap(mlabel(d.month)))}` : '') : esc(d.name);
+  const groups = [['paie', 'Fiches de paie'], ['contrat', 'Contrats'], ['autre', 'Autres']].map(([k, title]) => {
+    const rows = docs.filter(d => d.type === k);
+    return rows.length ? `<div class="card"><h2>${title}</h2>${rows.map(d => `<div class="item"><div class="head"><div><b>${label(d)}</b><div class="mut">${esc(d.name)} · ${sizeOf(d.size)}${d.net !== '' && d.net != null ? ` · net ${eur(d.net)}` : ''}</div></div>
+      <div class="acts"><button class="small" data-a="opendoc" data-i="${d.id}">Ouvrir</button><button class="small" data-a="deldoc" data-i="${d.id}" aria-label="Supprimer">✕</button></div></div></div>`).join('')}</div>` : '';
+  }).join('');
+  return `${vDocForm()}${docErr ? `<div class="alert">${esc(docErr)}</div>` : ''}${groups || (docErr ? '' : '<div class="card empty">Aucun document pour l’instant.</div>')}
+    <p class="mut" style="margin-top:12px">Les fichiers restent sur cet appareil : ils ne sont pas envoyés à votre compte. Gardez-en aussi une copie ailleurs.</p>`;
+}
+async function addDoc(file) {
+  if (file.size > 15e6) { dimp = { err: 'Ce fichier dépasse 15 Mo.' }; return redraw(); }
+  if (dtype === 'contrat') { sub.prof = 'contract'; docsFor = ''; return readPdf(file); }
+  if (dtype === 'autre') {
+    try { await Vault.add({ jobId: J.id, type: 'autre', name: file.name.slice(0, 80), month: today().slice(0, 7) }, file); } catch { docErr = 'Enregistrement impossible (espace plein ?).'; }
+    return loadDocs();
+  }
+  dimp = { busy: true, msg: 'Ouverture…', pct: 0.02 }; redraw();
+  try {
+    const r = await PDFRead.read(file, (msg, pct) => { dimp = { busy: true, msg, pct }; if (tab === 'prof' && sub.prof === 'docs') redraw(); });
+    dimp = { file, found: CT.slip(r.text).found, ocr: r.ocr };
+  } catch { dimp = { file, found: {} }; }
+  redraw();
+}
+
 /* ---------- Accueil : calendrier du mois ---------- */
-const KIND_LABEL = { worked: 'Travaillé', rest: 'Repos', holiday: 'Férié', absence: 'Absence', maladie: 'Maladie', conge: 'Congé payé', plan: 'Prévu', miss: 'À saisir' };
-const LEGEND = [['worked', 'Travaillé'], ['rest', 'Repos'], ['holiday', 'Férié'], ['absence', 'Absence'], ['conge', 'Congé'], ['plan', 'Prévu'], ['miss', 'À saisir']];
+const KIND_LABEL = { worked: 'Travaillé', rest: 'Repos', holiday: 'Férié', absence: 'Absence', maladie: 'Maladie', conge: 'Congé payé', recup: 'Récupération', plan: 'Prévu', miss: 'À saisir' };
+const LEGEND = [['worked', 'Travaillé'], ['rest', 'Repos'], ['holiday', 'Férié'], ['absence', 'Absence'], ['conge', 'Congé'], ['recup', 'Récup.'], ['plan', 'Prévu'], ['miss', 'À saisir']];
 const monthNav = () => `<div class="head weeknav"><button data-a="month" data-n="-1" aria-label="Mois précédent">‹</button><b>${cap(mlabel(month))}</b><button data-a="month" data-n="1" aria-label="Mois suivant">›</button></div>`;
 function nextHolidays(from, n) {
   const out = [], y = +from.slice(0, 4);
@@ -409,7 +547,7 @@ function vHome() {
   return `${jobChip()}<h1>Accueil</h1>
     <div class="hero"><small>Net payé · ${mlabel(month)}</small><b>${eur(net)}</b><small>${dur(t.paid)} travaillées${t.unpaid ? ` · ${dur(t.unpaid)} sup non payées` : ''}</small>
       ${fnet ? `<p><span>Prévu sur le mois entier</span><strong>${eur(fnet)}</strong></p>` : ''}</div>
-    ${vTodo()}
+    ${vGoal(net)}${vTodo()}
     <div class="card">${monthNav()}<div class="cal-head">${head}</div><div class="cal-grid">${grid}</div>
       <div class="legend">${LEGEND.map(([k, l]) => `<span><i class="dot k-${k}"></i>${l}</span>`).join('')}</div>
       <p class="mut" style="margin-top:8px">Touchez un jour pour saisir vos heures ou noter un congé, une absence.</p></div>
@@ -429,7 +567,7 @@ function vSheet() {
     <div class="panel" role="dialog" aria-label="${esc(dlabel(sheet))}"><div class="grab"></div>
       <h2 style="margin-bottom:2px">${esc(dlabel(sheet, { weekday: 'long', day: 'numeric', month: 'long' }))}</h2><p class="mut" style="margin-bottom:12px">${info}</p>
       <button class="main big" style="margin-top:0" data-a="gowrite" data-d="${sheet}">${d ? 'Voir ou modifier mes heures' : 'Saisir mes heures'}</button>
-      <div class="row">${b('conge', 'Congé payé', k === 'conge' ? 'on' : '')}${b('maladie', 'Maladie', k === 'maladie' ? 'on' : '')}${b('absence', 'Absence', k === 'absence' ? 'on' : '')}</div>
+      <div class="row">${b('conge', 'Congé payé', k === 'conge' ? 'on' : '')}${b('maladie', 'Maladie', k === 'maladie' ? 'on' : '')}${b('absence', 'Absence', k === 'absence' ? 'on' : '')}${b('recup', 'Récupération', k === 'recup' ? 'on' : '')}</div>
       ${marked ? `<button class="link" style="color:var(--mut)" data-a="mark" data-k="clear">Retirer ce marquage</button>` : ''}
       <button class="link" style="color:var(--mut)" data-a="closesheet">Fermer</button></div>`;
 }
@@ -476,7 +614,7 @@ function vHist() {
   const cards = rows.map(r => `<div class="card hist"><div class="head"><h2 style="margin:0">${esc(cap(mlabel(r.month)))}</h2><b class="green">${eur(r.net)}</b></div>
     <div class="bar"><i style="width:${Math.max(3, Math.round(r.net / max * 100))}%"></i></div>
     <div class="pills" style="margin:10px 0 0"><span class="pill">${dur(r.worked)} travaillées</span><span class="pill">${r.days} jour${r.days > 1 ? 's' : ''}</span>${r.extra ? `<span class="pill warn">${dur(r.extra)} sup${r.unpaid ? ` dont ${dur(r.unpaid)} non payées` : ''}</span>` : ''}
-    ${r.conge ? `<span class="pill vio">${r.conge} congé${r.conge > 1 ? 's' : ''}</span>` : ''}${r.maladie ? `<span class="pill no">${r.maladie} maladie</span>` : ''}${r.absence ? `<span class="pill no">${r.absence} absence${r.absence > 1 ? 's' : ''}</span>` : ''}</div>
+    ${r.conge ? `<span class="pill vio">${r.conge} congé${r.conge > 1 ? 's' : ''}</span>` : ''}${r.maladie ? `<span class="pill no">${r.maladie} maladie</span>` : ''}${r.recup ? `<span class="pill vio">${r.recup} récup.</span>` : ''}${r.absence ? `<span class="pill no">${r.absence} absence${r.absence > 1 ? 's' : ''}</span>` : ''}</div>
     ${r.netAll - r.net > 0.5 ? `<p class="mut" style="margin-top:8px">Si tout avait été payé : ${eur(r.netAll)}</p>` : ''}</div>`).join('');
   return `<h1>Bilan</h1>${subnav('sum', SUMS)}
     ${rows.length ? `<div class="hero"><small>Total depuis le début</small><b>${eur(total.net)}</b><small>${dur(total.w)} travaillées sur ${rows.length} mois</small></div>${cards}` : '<div class="card empty">Pas encore d’historique.<br>Il se remplit au fil de vos journées enregistrées.</div>'}`;
@@ -534,7 +672,7 @@ async function readPdf(file) {
   try {
     const r = await PDFRead.read(file, (msg, pct) => { imp = { busy: true, msg, pct }; if (tab === 'prof' && sub.prof === 'contract') redraw(); });
     const p = CT.parse(r.text);
-    imp = p.score ? { found: p.found, perks: p.perks, score: p.score, ocr: r.ocr } : { err: 'Je n’ai reconnu aucun élément de contrat dans ce fichier. Est-ce bien un contrat de travail lisible ?' };
+    imp = p.score ? { found: p.found, perks: p.perks, score: p.score, ocr: r.ocr, file } : { err: 'Je n’ai reconnu aucun élément de contrat dans ce fichier. Est-ce bien un contrat de travail lisible ?' };
   } catch { imp = { err: 'Ce fichier ne peut pas être lu. Essayez un autre PDF, ou saisissez les informations à la main.' }; }
   redraw();
 }
@@ -586,8 +724,8 @@ function vAcct() {
     <button class="link" data-a="deljob">Supprimer ce contrat</button>`;
 }
 function vProf() {
-  const body = sub.prof === 'hours' ? vEntry() + vRota() + vHours() + vPlan() : sub.prof === 'pay' ? vPay() : sub.prof === 'account' ? vAcct() : vContract();
-  return `<h1>Profil</h1><p class="mut">Modifications enregistrées automatiquement</p>${subnav('prof', [['contract', 'Contrat'], ['hours', 'Horaires'], ['pay', 'Paie'], ['account', 'Compte']])}${body}`;
+  const body = sub.prof === 'hours' ? vEntry() + vRota() + vHours() + vPlan() : sub.prof === 'pay' ? vPay() + vFeesCfg() : sub.prof === 'docs' ? vDocs() : sub.prof === 'account' ? vAcct() : vContract();
+  return `<h1>Profil</h1><p class="mut">Modifications enregistrées automatiquement</p>${subnav('prof', [['contract', 'Contrat'], ['hours', 'Horaires'], ['pay', 'Paie'], ['docs', 'Papiers'], ['account', 'Compte']])}${body}`;
 }
 
 /* ---------- Nouveau contrat ---------- */
@@ -635,6 +773,26 @@ const A = {
     try { await Sync.remove(); } catch { alert('Suppression impossible pour le moment. Déconnectez-vous, reconnectez-vous puis réessayez.'); }
   },
   tab: el => goto(el.dataset.t),
+  goprof: el => { sheet = null; tab = 'prof'; sub.prof = el.dataset.s; render(); scrollTo(0, 0); },
+  annual: el => { J.cfg.annual = +el.dataset.v; edit(); redraw(); },
+  pdf() { $('#report').innerHTML = reportHtml(month); window.print(); },
+  dtype: el => { dtype = el.dataset.v; redraw(); },
+  pickdoc: () => $('#doc').click(),
+  dropdoc: () => { dimp = null; redraw(); },
+  async savedoc() {
+    const month = $('#d-month').value, num = id => { const v = parseFloat($('#' + id).value); return v >= 0 ? v : ''; };
+    if (!/^[0-9]{4}-[0-9]{2}$/.test(month)) return;
+    const h = num('d-h'), brut = num('d-brut'), net = num('d-net'), file = dimp.file;
+    try { await Vault.add({ jobId: J.id, type: 'paie', name: file.name.slice(0, 80), month, h, brut, net }, file); } catch { docErr = 'Enregistrement impossible (espace plein ?).'; }
+    if (h !== '' || brut !== '' || net !== '') { const old = J.slips[month] || {}; J.slips[month] = { h: h !== '' ? h : old.h ?? '', brut: brut !== '' ? brut : old.brut ?? '', net: net !== '' ? net : old.net ?? '', mod: Date.now() }; edit(); }
+    dimp = null; loadDocs();
+  },
+  async opendoc(el) {
+    const blob = await Vault.file(el.dataset.i); if (!blob) return;
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.target = '_blank'; a.rel = 'noopener'; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 120000);
+  },
+  async deldoc(el) { if (confirm('Supprimer ce document de cet appareil ?')) { await Vault.remove(el.dataset.i).catch(() => {}); loadDocs(); } },
   entry(el) {
     J.cfg.entry = el.dataset.v;
     if (el.dataset.v === 'auto') { const m = today().slice(0, 7) + '-01'; J.cfg.autoSince = [J.cfg.from || m, m].sort().pop(); }
@@ -676,6 +834,7 @@ const A = {
       if (imp.perks.length) J.perks = imp.perks.slice();
       J.mod = Date.now();
     }
+    if (imp.file) Vault.add({ jobId: J.id, type: 'contrat', name: imp.file.name.slice(0, 80), month: (f.from || '').slice(0, 7) }, imp.file).then(() => { docsFor = ''; }).catch(() => {});
     save(); imp = null; N = null; month = today().slice(0, 7); sub.prof = 'contract'; redraw();
   },
   pick: el => { const from = tab; open(el.dataset.d); if (from !== 'now') scrollTo(0, 0); },
@@ -735,14 +894,17 @@ const A = {
   },
   deljob() {
     if (!confirm(`Supprimer « ${jobName(J)} » et toutes ses journées ? C’est définitif.`)) return;
+    Vault.removeJob(J.id).catch(() => {}); docsFor = '';
     DB.gone[J.id] = Date.now(); DB.jobs = DB.jobs.filter(j => j !== J); useJob(DB.jobs[0] ? DB.jobs[0].id : ''); save();
     if (J) redraw(); else { N = blank(); render(); }
   },
-  csv() {
+  csv(el) {
     const n = v => v.toFixed(2).replace('.', ','), plan = sched();
-    const rows = [['Date', 'Arrivée', 'Départ', 'Travaillé (h)', 'Base (h)', 'Heures sup (h)', 'Payé (h)', 'Non payé (h)']];
-    for (const d of list()) { const s = C.split(d, plan, J.cfg); rows.push([d.date, clockOf(d.s), clockOf(d.e), n(s.worked / 60), n((d.base ?? C.base(d.date, plan, J.cfg)) / 60), n(s.extra / 60), n(s.paid / 60), n(s.unpaid / 60)]); }
-    download(`heures-${today()}.csv`, '﻿' + rows.map(r => r.join(';')).join('\r\n'), 'text/csv');
+    const m = el && el.dataset.m || '', rows = [['Date', 'Arrivée', 'Départ', 'Travaillé (h)', 'Base (h)', 'Heures sup (h)', 'Payé (h)', 'Non payé (h)', 'Remarque']];
+    for (const d of list().filter(x => x.date.startsWith(m))) { const s = C.split(d, plan, J.cfg); rows.push([d.date, clockOf(d.s), clockOf(d.e), n(s.worked / 60), n((d.base ?? C.base(d.date, plan, J.cfg)) / 60), n(s.extra / 60), n(s.paid / 60), n(s.unpaid / 60), d.auto ? 'Horaires prévus' : '']); }
+    for (const d of Object.keys(J.abs).filter(x => x.startsWith(m)).sort()) rows.push([d, '', '', '', '', '', '', '', L.ABS[J.abs[d].k]]);
+    const header = rows.shift(); rows.sort((x, y) => x[0] < y[0] ? -1 : 1); rows.unshift(header);
+    download(`heures-${m || today()}.csv`, '﻿' + rows.map(r => r.join(';')).join('\r\n'), 'text/csv');
   },
   export: () => download(`mes-heures-${today()}.json`, JSON.stringify(DB), 'application/json'),
   import: () => $('#file').click()
@@ -779,6 +941,8 @@ document.addEventListener('change', async e => {
     const cur = J.slips[month] || { h: '', brut: '', net: '' }, n = parseFloat(el.value);
     J.slips[month] = { h: cur.h, brut: cur.brut, net: cur.net, [el.dataset.slip]: n >= 0 ? n : '', mod: Date.now() };
     edit(); redraw();
+  } else if (el.id === 'doc' && el.files[0]) {
+    const file = el.files[0]; el.value = ''; addDoc(file);
   } else if (el.id === 'pdf' && el.files[0]) {
     const file = el.files[0]; el.value = ''; readPdf(file);
   } else if (el.id === 'file' && el.files[0]) {
