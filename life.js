@@ -23,6 +23,7 @@
   }
   const holiday = date => holidays(+date.slice(0, 4))[date] || null;
   const dow = date => (C.parse(date).getDay() + 6) % 7; // lundi = 0
+  C.holidayFn = holiday;   // les majorations de calc.js en ont besoin
 
   /* ---------- Types de jour ---------- */
   /* Absences que l'on peut noter à la main. */

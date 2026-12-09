@@ -221,11 +221,12 @@ function vSum() {
     ${period === 'month' ? `<div class="head weeknav"><button data-a="month" data-n="-1" aria-label="Mois précédent">‹</button><b>${mlabel(month)}</b><button data-a="month" data-n="1" aria-label="Mois suivant">›</button></div>` : ''}
     <div class="hero"><small>Net à toucher · ${name}</small><b>${eur(p.total)}</b><small>${dur(t.paid)} payées · ${eur(C.money(t.basePaid, J.cfg).brut)} brut</small>
       <p><span>Si tout était payé</span><strong>${eur(a.total)}</strong></p></div>
-    <div class="card"><h2>Détail</h2>${supPills(t)}${money(t.basePaid, t.baseAll, t.paid, t.worked)}</div>
+    <div class="card"><h2>Détail</h2>${supPills(t)}${money(t.basePaid, t.baseAll, t.paid, t.worked)}${t.prem > 0.005 ? `<p class="mut" style="margin-top:10px">Dont majorations (nuit, dimanche, férié) : ${eur(C.netParts(t.prem, J.cfg).total)} net</p>` : ''}</div>
+    ${period === 'month' ? vSlip(t) : ''}
     ${whole ? '' : `<div class="card">${forecastCard(inside, 'Prévu au planning', period === 'month' ? month + '-28' : J.cfg.to)}</div>`}
     <div class="card"><h2>Par semaine</h2>${weeks ? `<table><tr><th>Semaine du</th><th>Travaillé</th><th>Non payé</th><th>Net</th></tr>${weeks}</table>` : '<p class="mut">Aucune journée sur cette période.</p>'}</div>
     <div class="card"><button data-a="csv" style="width:100%">Exporter mes heures (Excel)</button></div>
-    <p class="mut" style="margin-top:14px">Estimation : net à ${J.cfg.net} % du brut ; au-delà de ${J.cfg.week} h par semaine, +${J.cfg.maj1} % sur les ${J.cfg.tier} premières heures puis +${J.cfg.maj2} %. Dimanches, nuits, jours fériés et acomptes non comptés. Seule la fiche de paie fait foi.</p>`;
+    <p class="mut" style="margin-top:14px">Estimation : net à ${J.cfg.net} % du brut ; au-delà de ${J.cfg.week} h par semaine, +${J.cfg.maj1} % sur les ${J.cfg.tier} premières heures puis +${J.cfg.maj2} %. ${J.cfg.premOn ? 'Majorations de nuit, dimanche et férié incluses.' : 'Majorations de nuit, dimanche et férié non comptées (réglage dans le Profil).'} Acomptes non comptés. Seule la fiche de paie fait foi.</p>`;
 }
 
 /* ---------- Profil ---------- */
@@ -260,6 +261,130 @@ function vAccount() {
     <div class="row"><button data-a="signout">Se déconnecter</button></div>
     <button class="link" data-a="delacct">Supprimer mon compte et mes données en ligne</button></div>`;
 }
+/* ---------- Saisie simplifiée : valider, automatique, rappel ---------- */
+const ENTRY = [['day', 'Chaque jour'], ['week', 'Une fois par semaine'], ['auto', 'Automatique']];
+const ENTRY_TXT = {
+  day: 'Vous notez vos heures le soir. Un bouton « Comme prévu » est proposé sur l’accueil quand rien ne change.',
+  week: 'Vous validez votre semaine d’un coup, par exemple le dimanche : un seul bouton « Tout valider comme prévu », et vous ne corrigez que les jours qui ont changé.',
+  auto: 'Chaque jour prévu au planning est noté automatiquement, aux horaires prévus. Vous ne touchez à rien, sauf les jours qui changent : modifiez-les ou notez une absence.'
+};
+/* Jours passés, prévus au planning mais pas saisis. */
+function missDays() {
+  if (!J) return [];
+  const plan = sched(), t = today(), out = [];
+  for (let d = [J.cfg.from || t, C.addDays(t, -45)].sort().pop(); d < t; d = C.addDays(d, 1)) if (L.dayKind(J, plan, d, t) === 'miss') out.push(d);
+  return out;
+}
+/* Une journée « comme prévu » : horaires du planning, base du planning, rien en heures sup. */
+function dayFromPlan(date, plan) {
+  const p = plan[date], d = C.manual(date, p.s, p.e, J.cfg.cut);
+  d.base = C.planMinutes(p, J.cfg.cut); d.unpaid = 'all'; d.mod = Date.now(); d.auto = true;
+  return d;
+}
+function fillDays(dates, skipDeleted) {
+  const plan = sched(); let n = 0;
+  for (const date of dates) {
+    const p = plan[date];
+    if (!p || p.off || J.days[date] || J.abs[date] || (skipDeleted && J.del[date])) continue;
+    J.days[date] = dayFromPlan(date, plan); n++;
+  }
+  if (n) save();
+  return n;
+}
+/* Mode automatique : tout ce qui est prévu depuis « autoSince » est noté, y compris aujourd'hui une fois l'heure de fin passée. */
+function autoFill() {
+  if (!J || J.cfg.entry !== 'auto') return 0;
+  const t = today(), plan = sched(), now = new Date().toTimeString().slice(0, 5), dates = [];
+  for (let d = J.cfg.autoSince || t, i = 0; d <= t && i < 400; d = C.addDays(d, 1), i++) {
+    const k = L.dayKind(J, plan, d, t), p = plan[d];
+    if (k === 'miss' || (d === t && k === 'plan' && p && !p.off && p.e > p.s && now >= p.e)) dates.push(d);
+  }
+  return fillDays(dates, true);
+}
+function vTodo() {
+  const t = today(), plan = sched(), miss = missDays(), p = plan[t], e = J.cfg.entry;
+  let html = '';
+  if (e === 'day' && p && !p.off && L.dayKind(J, plan, t, t) === 'plan' && !J.days[t]) {
+    html += `<div class="card todo"><div class="head"><div><small class="mut">Aujourd’hui</small><div><b>Prévu ${p.s} – ${p.e}</b></div></div></div>
+      <div class="row"><button class="main" data-a="todayplan">Comme prévu</button><button data-a="gowrite" data-d="${t}">Autre horaire</button></div></div>`;
+  }
+  if (miss.length) {
+    const shown = miss.slice(-7).map(d => esc(dlabel(d, { weekday: 'short', day: 'numeric' }))).join(', ') + (miss.length > 7 ? ` et ${miss.length - 7} autres` : '');
+    html += `<div class="card todo"><h2>${e === 'week' ? 'Ma semaine à valider' : 'À valider'}</h2><p class="mut" style="margin-bottom:10px">${miss.length} jour${miss.length > 1 ? 's' : ''} prévu${miss.length > 1 ? 's' : ''} sans saisie : ${shown}.</p>
+      <button class="main big" style="margin-top:0" data-a="fillmiss">Tout valider comme prévu</button>
+      <p class="mut" style="margin-top:8px">Un jour a changé ? Validez, puis touchez-le dans le calendrier pour le corriger ou noter une absence.</p></div>`;
+  }
+  return html;
+}
+const DOW_SHORT = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
+function vEntry() {
+  const c = J.cfg, def = c.remind || (c.entry === 'day' ? '20:00' : '18:00');
+  return `<div class="card"><h2>Ma façon de saisir</h2>${seg('entry', ENTRY, c.entry)}
+    <p class="mut" style="margin-top:10px">${ENTRY_TXT[c.entry] || ENTRY_TXT.day}</p>
+    <h2 style="margin-top:18px">Rappel</h2>
+    <div class="row" style="margin-top:0"><label>Heure du rappel<input data-cfg="remind" type="time" value="${def}"></label></div>
+    ${c.entry === 'day' ? '' : `<p class="mut" style="margin-top:12px">Le jour de la semaine</p>${seg('rdow', DOW_SHORT.map((l, i) => [i, l]), c.remindDow)}`}
+    <button style="width:100%;margin-top:12px" data-a="ics">Ajouter le rappel à mon agenda</button>
+    <p class="mut" style="margin-top:8px">Une appli installée ne peut pas vous notifier toute seule : le rappel passe par l’agenda de votre téléphone, qui le répète ${c.entry === 'day' ? 'aux jours travaillés' : 'chaque semaine'}. Ouvrez le fichier téléchargé pour l’ajouter.</p></div>`;
+}
+/* Fichier agenda (.ics) avec un rappel répété. */
+function icsText() {
+  const c = J.cfg, [h, m] = (c.remind || (c.entry === 'day' ? '20:00' : '18:00')).split(':'), codes = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'];
+  let set;
+  if (c.entry === 'day') {
+    const used = new Set();
+    if (J.rota.on) J.rota.weeks.slice(0, J.rota.n).forEach(w => w.days.forEach((v, i) => v && used.add(i)));
+    set = used.size ? [...used].sort() : [0, 1, 2, 3, 4, 5, 6];
+  } else set = [c.remindDow];
+  let start = today();
+  for (let i = 0; i < 7 && !set.includes((C.parse(start).getDay() + 6) % 7); i++) start = C.addDays(start, 1);
+  const rule = set.length === 7 ? 'FREQ=DAILY' : `FREQ=WEEKLY;BYDAY=${set.map(i => codes[i]).join(',')}`;
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z', link = location.origin + location.pathname;
+  const title = c.entry === 'day' ? 'Noter mes heures' : 'Valider ma semaine (Mes Heures)';
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Mes Heures//FR', 'CALSCALE:GREGORIAN', 'BEGIN:VEVENT', `UID:rappel-${J.id}@mes-heures`, `DTSTAMP:${stamp}`,
+    `DTSTART:${start.replace(/-/g, '')}T${h.padStart(2, '0')}${m}00`, 'DURATION:PT15M', `RRULE:${rule}`, `SUMMARY:${title}`, `DESCRIPTION:Ouvrir Mes Heures ${link}`,
+    'BEGIN:VALARM', 'TRIGGER:PT0M', 'ACTION:DISPLAY', `DESCRIPTION:${title}`, 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join(String.fromCharCode(13, 10));
+}
+
+/* ---------- Majorations (option du contrat) ---------- */
+function vPrem() {
+  const c = J.cfg;
+  return `<h2 style="margin-top:18px">Majorations</h2><p class="question" style="margin-top:0">Votre poste a des majorations (nuit, dimanche, jour férié) ?</p>
+    ${seg('prem', [[1, 'Oui'], [0, 'Non']], c.premOn ? 1 : 0)}
+    ${c.premOn ? `<div class="row"><label>Nuit de<input data-cfg="nightFrom" type="time" value="${esc(c.nightFrom)}"></label><label>à<input data-cfg="nightTo" type="time" value="${esc(c.nightTo)}"></label></div>
+      <div class="row">${field('nightPct', 'Nuit +%')}${field('sunPct', 'Dimanche +%')}${field('holPct', 'Férié +%')}</div>
+      <p class="mut" style="margin-top:8px">Reprenez les taux de votre contrat ou de votre convention : ceux proposés sont courants, à adapter (le 1er mai est à 100 % ; ailleurs ça dépend). Si une nuit tombe un dimanche, la plus forte majoration s’applique, pas leur somme. Elles s’ajoutent à votre taux de base.</p>` : '<p class="mut" style="margin-top:10px">Laissez « Non » si votre taux horaire est le même à toute heure.</p>'}`;
+}
+
+/* ---------- Contrôle de la fiche de paie ---------- */
+function vSlip(t) {
+  const s = J.slips[month] || { h: '', brut: '', net: '' }, c = J.cfg;
+  const inp = (k, label) => `<label>${label}<input data-slip="${k}" type="number" step="any" min="0" inputmode="decimal" value="${s[k]}"></label>`;
+  const head = `<div class="card"><h2>Ma fiche de paie · ${esc(mlabel(month))}</h2><p class="mut" style="margin-bottom:10px">Recopiez les trois chiffres de votre fiche : l’appli les compare à vos heures.</p>
+    <div class="row" style="margin-top:0">${inp('h', 'Heures payées')}${inp('brut', 'Brut €')}${inp('net', 'Net payé €')}</div>`;
+  if (s.h === '' && s.brut === '' && s.net === '') return head + '</div>';
+  const mine = C.money(t.basePaid, c).brut, loaded = (1 + c.ifm / 100) * (1 + c.iccp / 100), out = [];
+  if (s.h !== '' && t.worked) {
+    const gap = Math.round(s.h * 60) - t.paid;
+    if (gap <= -15) out.push(['no', `La fiche compte ${dur(-gap)} de moins que vos heures payées, soit environ ${eur(-gap / 60 * c.rate * loaded)} brut.`]);
+    else if (gap >= 15) out.push(['warn', `La fiche compte ${dur(gap)} de plus que vos heures payées : peut-être des heures sup payées que vous n’aviez pas notées comme telles.`]);
+    else out.push(['ok', 'Les heures de la fiche concordent avec les vôtres.']);
+  }
+  if (s.brut !== '' && mine > 0) {
+    const diff = s.brut - mine;
+    if (Math.abs(diff) / mine > 0.02) out.push([diff < 0 ? 'no' : 'warn', `Le brut de la fiche est ${diff < 0 ? 'inférieur' : 'supérieur'} de ${eur(Math.abs(diff))} à votre calcul : vérifiez le taux, les primes et les majorations.`]);
+    else out.push(['ok', 'Le brut de la fiche correspond à votre calcul.']);
+  }
+  const pct = s.brut && s.net ? Math.round(s.net / s.brut * 1000) / 10 : 0;
+  const fit = pct && Math.abs(pct - c.net) >= 0.5 ? `<button style="width:100%;margin-top:10px" data-a="slipfit" data-v="${pct}">Affiner mon net : ${fr(pct)} % du brut au lieu de ${fr(c.net)} %</button>` : '';
+  return head + `<table style="margin-top:12px"><tr><th></th><th>Fiche</th><th>Mon calcul</th></tr>
+    <tr><td>Heures</td><td>${s.h === '' ? '—' : dur(Math.round(s.h * 60))}</td><td>${dur(t.paid)}</td></tr>
+    <tr><td>Brut</td><td>${s.brut === '' ? '—' : eur(s.brut)}</td><td>${eur(mine)}</td></tr>
+    <tr><td>Net</td><td>${s.net === '' ? '—' : eur(s.net)}</td><td>${eur(C.netParts(t.basePaid, c).total)}</td></tr></table>
+    ${out.map(([k, x]) => `<div class="${k === 'ok' ? 'pill ok' : 'alert'}" style="${k === 'ok' ? 'display:block;margin-top:10px;white-space:normal' : ''}">${x}</div>`).join('')}${fit}
+    <p class="mut" style="margin-top:10px">Ces écarts sont des pistes, pas une preuve : seule la fiche fait foi. En cas de doute, montrez ce tableau à votre employeur.</p></div>`;
+}
+
 /* ---------- Accueil : calendrier du mois ---------- */
 const KIND_LABEL = { worked: 'Travaillé', rest: 'Repos', holiday: 'Férié', absence: 'Absence', maladie: 'Maladie', conge: 'Congé payé', plan: 'Prévu', miss: 'À saisir' };
 const LEGEND = [['worked', 'Travaillé'], ['rest', 'Repos'], ['holiday', 'Férié'], ['absence', 'Absence'], ['conge', 'Congé'], ['plan', 'Prévu'], ['miss', 'À saisir']];
@@ -284,6 +409,7 @@ function vHome() {
   return `${jobChip()}<h1>Accueil</h1>
     <div class="hero"><small>Net payé · ${mlabel(month)}</small><b>${eur(net)}</b><small>${dur(t.paid)} travaillées${t.unpaid ? ` · ${dur(t.unpaid)} sup non payées` : ''}</small>
       ${fnet ? `<p><span>Prévu sur le mois entier</span><strong>${eur(fnet)}</strong></p>` : ''}</div>
+    ${vTodo()}
     <div class="card">${monthNav()}<div class="cal-head">${head}</div><div class="cal-grid">${grid}</div>
       <div class="legend">${LEGEND.map(([k, l]) => `<span><i class="dot k-${k}"></i>${l}</span>`).join('')}</div>
       <p class="mut" style="margin-top:8px">Touchez un jour pour saisir vos heures ou noter un congé, une absence.</p></div>
@@ -435,7 +561,7 @@ function vContract() {
       <div class="stack" style="margin-top:12px">${field('job', 'Poste', 'text')}${field('client', 'Entreprise', 'text')}${c.kind === 'interim' ? field('agency', 'Agence', 'text') : ''}${field('place', 'Lieu de travail', 'text')}</div>
       <div class="row">${field('from', 'Début', 'date')}${field('to', 'Fin (vide si aucune)', 'date')}</div>
       ${c.kind === 'interim' ? `<div class="row">${field('flex', 'Fin de souplesse', 'date')}</div>` : ''}
-      <div class="stack" style="margin-top:12px">${field('convention', 'Convention collective', 'text')}${field('trial', 'Période d’essai', 'text')}</div></div>
+      <div class="stack" style="margin-top:12px">${field('convention', 'Convention collective', 'text')}${field('trial', 'Période d’essai', 'text')}</div>${vPrem()}</div>
     ${vSummary()}`;
 }
 function vHours() {
@@ -460,7 +586,7 @@ function vAcct() {
     <button class="link" data-a="deljob">Supprimer ce contrat</button>`;
 }
 function vProf() {
-  const body = sub.prof === 'hours' ? vRota() + vHours() + vPlan() : sub.prof === 'pay' ? vPay() : sub.prof === 'account' ? vAcct() : vContract();
+  const body = sub.prof === 'hours' ? vEntry() + vRota() + vHours() + vPlan() : sub.prof === 'pay' ? vPay() : sub.prof === 'account' ? vAcct() : vContract();
   return `<h1>Profil</h1><p class="mut">Modifications enregistrées automatiquement</p>${subnav('prof', [['contract', 'Contrat'], ['hours', 'Horaires'], ['pay', 'Paie'], ['account', 'Compte']])}${body}`;
 }
 
@@ -509,6 +635,17 @@ const A = {
     try { await Sync.remove(); } catch { alert('Suppression impossible pour le moment. Déconnectez-vous, reconnectez-vous puis réessayez.'); }
   },
   tab: el => goto(el.dataset.t),
+  entry(el) {
+    J.cfg.entry = el.dataset.v;
+    if (el.dataset.v === 'auto') { const m = today().slice(0, 7) + '-01'; J.cfg.autoSince = [J.cfg.from || m, m].sort().pop(); }
+    edit(); autoFill(); redraw();
+  },
+  rdow: el => { J.cfg.remindDow = +el.dataset.v; edit(); redraw(); },
+  prem: el => { J.cfg.premOn = +el.dataset.v; edit(); redraw(); },
+  fillmiss: () => { fillDays(missDays()); redraw(); },
+  todayplan: () => { fillDays([today()]); redraw(); },
+  ics() { if (!J.cfg.remind) { J.cfg.remind = J.cfg.entry === 'day' ? '20:00' : '18:00'; edit(); } download('rappel-mes-heures.ics', icsText(), 'text/calendar'); },
+  slipfit: el => { J.cfg.net = +el.dataset.v; edit(); redraw(); },
   sub: el => { sub[el.dataset.t] = el.dataset.v; redraw(); },
   daysheet: el => { sheet = el.dataset.d; redraw(); },
   closesheet: () => { sheet = null; redraw(); },
@@ -635,9 +772,13 @@ document.addEventListener('change', async e => {
   } else if (el.dataset.cfg) {
     const k = el.dataset.cfg;
     const v = k === 'dayBase' ? (el.value ? minutes(el.value) : NaN) : el.type === 'number' ? parseFloat(el.value) : el.value;
-    if (typeof v === 'number' ? v >= 0 : el.type !== 'time') { J.cfg[k] = v; edit(); }
+    if (typeof v === 'number' ? v >= 0 : el.type !== 'time' || v !== '') { J.cfg[k] = v; edit(); }
     /* Les dates changent le calendrier des semaines types : on le réaffiche. */
     if (el.type === 'date') redraw();
+  } else if (el.dataset.slip) {
+    const cur = J.slips[month] || { h: '', brut: '', net: '' }, n = parseFloat(el.value);
+    J.slips[month] = { h: cur.h, brut: cur.brut, net: cur.net, [el.dataset.slip]: n >= 0 ? n : '', mod: Date.now() };
+    edit(); redraw();
   } else if (el.id === 'pdf' && el.files[0]) {
     const file = el.files[0]; el.value = ''; readPdf(file);
   } else if (el.id === 'file' && el.files[0]) {
@@ -661,8 +802,10 @@ function render() {
   if (!N) preview();
   if (tab === 'prof' && sub.prof === 'account' && !N) Sync.button($('#gbtn'));
 }
+autoFill();
 open(today()); tab = 'home'; render();
 if (J) saveLocal();
+document.addEventListener('visibilitychange', () => { if (!document.hidden && autoFill() && !N && !(document.activeElement && document.activeElement.matches('input'))) redraw(); });
 Sync.init({
   gsi: () => { if (tab === 'prof' && sub.prof === 'account' && !N) Sync.button($('#gbtn')); },
   error: e => { acctErr = e; redraw(); },

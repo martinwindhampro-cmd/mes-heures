@@ -9,12 +9,12 @@
 
   function job(o) {
     o = o || {};
-    const out = { id: typeof o.id === 'string' && ID.test(o.id) ? o.id : newId(), mod: Number.isFinite(o.mod) ? o.mod : 0, cfg: { ...C.DEFAULTS }, days: {}, plan: {}, del: {}, abs: {}, perks: [],
+    const out = { id: typeof o.id === 'string' && ID.test(o.id) ? o.id : newId(), mod: Number.isFinite(o.mod) ? o.mod : 0, cfg: { ...C.DEFAULTS }, days: {}, plan: {}, del: {}, abs: {}, perks: [], slips: {},
       rota: { on: false, n: 1, weeks: [newWeek(), newWeek(), newWeek(), newWeek()] } };
     for (const k in C.DEFAULTS) {
       const v = o.cfg && o.cfg[k], def = C.DEFAULTS[k];
       if (k === 'kind') { if (Object.keys(C.KINDS).includes(v)) out.cfg[k] = v; }
-      else if (['from', 'to', 'flex'].includes(k)) { if (typeof v === 'string' && DATE.test(v)) out.cfg[k] = v; }
+      else if (['from', 'to', 'flex', 'autoSince'].includes(k)) { if (typeof v === 'string' && DATE.test(v)) out.cfg[k] = v; }
       else if (typeof def === 'number') { if (Number.isFinite(v) && v >= 0) out.cfg[k] = v; }
       else if (typeof v === 'string') out.cfg[k] = v.slice(0, 80);
     }
@@ -24,10 +24,15 @@
       out.days[k] = { date: k, s: d.s, e: d.e, mod: Number.isFinite(d.mod) ? d.mod : 0, cut: Number.isFinite(d.cut) ? d.cut : 0,
         base: Number.isFinite(d.base) ? d.base : null,
         unpaid: d.unpaid === 'all' || Number.isFinite(d.unpaid) ? d.unpaid : null };
+      if (d.auto === true) out.days[k].auto = true;
     }
     for (const k in o.abs || {}) {
       const a = o.abs[k];
       if (DATE.test(k) && a && ['conge', 'maladie', 'absence'].includes(a.k)) out.abs[k] = { k: a.k, mod: Number.isFinite(a.mod) ? a.mod : 0 };
+    }
+    for (const k in o.slips || {}) {
+      const x = o.slips[k], n = v => Number.isFinite(v) && v >= 0 && v < 1e6 ? v : '';
+      if (/^\d{4}-\d{2}$/.test(k) && x) out.slips[k] = { h: n(x.h), brut: n(x.brut), net: n(x.net), mod: Number.isFinite(x.mod) ? x.mod : 0 };
     }
     if (Array.isArray(o.perks)) for (const p of o.perks.slice(0, 12)) if (p && typeof p.l === 'string' && typeof p.v === 'string') out.perks.push({ l: p.l.slice(0, 40), v: p.v.slice(0, 80) });
     for (const k in o.del || {}) if (DATE.test(k) && Number.isFinite(o.del[k])) out.del[k] = o.del[k];
@@ -93,7 +98,12 @@
         const a = !q || (p && p.mod >= q.mod) ? p : q;
         if (!(date in del && del[date] >= a.mod)) abs[date] = a;
       }
-      jobs.push({ id, mod: newest.mod, cfg: newest.cfg, rota: newest.rota, plan: newest.plan, perks: newest.perks, del, days, abs });
+      const slips = {};
+      for (const m of new Set([...Object.keys(x.slips), ...Object.keys((y && y.slips) || {})])) {
+        const p = x.slips[m], q = y && y.slips[m];
+        slips[m] = !q || (p && p.mod >= q.mod) ? p : q;
+      }
+      jobs.push({ id, mod: newest.mod, cfg: newest.cfg, rota: newest.rota, plan: newest.plan, perks: newest.perks, del, days, abs, slips });
     }
     return normalize({ v: 2, current: a.current, gone, jobs });
   }

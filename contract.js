@@ -114,8 +114,9 @@
     /* Entreprise : « Entre les soussignés : SAS X », « Employeur : X », ou nom en majuscules en tête d'un contrat de mission */
     m = first(re('soussign[ée]s?\\s*:?\\s*\\n?\\s*((?:SAS|SARL|SASU|EURL|SA|SNC|SCI|Association)?\\s*[A-ZÉ0-9][A-ZÉ0-9&\' .\\-]{2,50})', 'i'), text);
     if (m && out.kind !== 'interim') put('client', title(m[1]));
-    m = first(re('employeur\\s*:\\s*([^\\n,]{3,50})'), text) || first(re('entreprise utilisatrice\\s*:?\\s*([^\\n,]{3,50})'), text);
-    if (m) put('client', title(m[1]));
+    m = first(re('employeur\\s*:\\s*([^\\n,]{3,50})'), text) || first(re('entreprise utilisatrice\\s*:\\s*([^\\n,]{3,50})'), text);
+    /* Une phrase de clause (l'entreprise utilisatrice (ci-apres ... est tenue) n'est pas un nom. */
+    if (m && !/[(«»]| est | sont |apr[èe]s|doit|tenue/i.test(m[1])) put('client', title(m[1]));
     if (!out.client && out.kind === 'interim') {
       const lines = text.split('\n'), from = lines.findIndex(l => /contrat de mission/i.test(l));
       for (let i = Math.max(0, from); i < lines.length && i < from + 14; i++) {

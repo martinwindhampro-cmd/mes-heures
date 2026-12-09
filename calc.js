@@ -4,7 +4,9 @@
     kind: 'interim', job: '', client: '', agency: '', from: '', to: '', flex: '',
     rate: 0, ifm: 10, iccp: 10, net: 78,
     week: 35, dayBase: 420, cut: 0, tier: 8, maj1: 25, maj2: 50,
-    place: '', convention: '', trial: '', monthly: 0, cpRate: 0, cpOpen: 0
+    place: '', convention: '', trial: '', monthly: 0, cpRate: 0, cpOpen: 0,
+    entry: 'day', autoSince: '', remind: '', remindDow: 6,
+    premOn: 0, nightFrom: '21:00', nightTo: '06:00', nightPct: 25, sunPct: 25, holPct: 100
   };
   const KINDS = {
     interim: { label: 'Intérim', bonus: 'Prime de fin de mission', ifm: 10, iccp: 10, cp: 0 },
@@ -45,6 +47,28 @@
     return { worked: w, extra, unpaid, paid: w - unpaid };
   }
 
+  /* Majorations d'une journée (nuit, dimanche, jour férié), en euros bruts. Minute par minute :
+     si plusieurs majorations se recoupent, la plus forte s'applique. La pause est répartie au prorata. */
+  const TIME = /^\d{1,2}:\d{2}$/;
+  function premium(day, cfg) {
+    if (!cfg.premOn || !(cfg.rate > 0)) return 0;
+    const total = Math.floor((day.e - day.s) / 60000);
+    if (total <= 0) return 0;
+    const nf = TIME.test(cfg.nightFrom) ? hm(cfg.nightFrom) : 1260, nt = TIME.test(cfg.nightTo) ? hm(cfg.nightTo) : 360;
+    const holiday = C.holidayFn || (() => false);
+    const d0 = new Date(day.s);
+    let mod = d0.getHours() * 60 + d0.getMinutes(), date = iso(d0), dow = (d0.getDay() + 6) % 7, hol = holiday(date), sum = 0;
+    for (let i = 0; i < total; i++) {
+      let p = 0;
+      if (nf > nt ? mod >= nf || mod < nt : mod >= nf && mod < nt) p = cfg.nightPct;
+      if (dow === 6 && cfg.sunPct > p) p = cfg.sunPct;
+      if (hol && cfg.holPct > p) p = cfg.holPct;
+      sum += p;
+      if (++mod === 1440) { mod = 0; date = addDays(date, 1); dow = (dow + 1) % 7; hol = holiday(date); }
+    }
+    return cfg.rate * sum / 6000 * (worked(day) / total);
+  }
+
   /* Salaire de base d'une semaine : maj1 % sur les « tier » premières heures au-delà du contrat, puis maj2 %. */
   function weekPay(minutes, cfg) {
     const h = minutes / 60, t = cfg.week;
@@ -73,18 +97,18 @@
     const map = {}, run = {};
     for (const d of [...days].sort((a, b) => a.date < b.date ? -1 : 1)) {
       const k = monday(d.date), r = run[k] || (run[k] = { paid: 0, all: 0 });
-      const s = split(d, plan, cfg);
-      const basePaid = weekPay(r.paid + s.paid, cfg) - weekPay(r.paid, cfg);
-      const baseAll = weekPay(r.all + s.worked, cfg) - weekPay(r.all, cfg);
+      const s = split(d, plan, cfg), pr = premium(d, cfg), prPaid = s.worked ? pr * s.paid / s.worked : 0;
+      const basePaid = weekPay(r.paid + s.paid, cfg) - weekPay(r.paid, cfg) + prPaid;
+      const baseAll = weekPay(r.all + s.worked, cfg) - weekPay(r.all, cfg) + pr;
       r.paid += s.paid; r.all += s.worked;
       if (keep && !keep(d.date)) continue;
-      const w = map[k] || (map[k] = { start: k, worked: 0, extra: 0, unpaid: 0, paid: 0, basePaid: 0, baseAll: 0 });
+      const w = map[k] || (map[k] = { start: k, worked: 0, extra: 0, unpaid: 0, paid: 0, basePaid: 0, baseAll: 0, prem: 0 });
       for (const f of ['worked', 'extra', 'unpaid', 'paid']) w[f] += s[f];
-      w.basePaid += basePaid; w.baseAll += baseAll;
+      w.basePaid += basePaid; w.baseAll += baseAll; w.prem += prPaid;
     }
     const weeks = Object.keys(map).sort().map(k => map[k]);
-    const t = { weeks, worked: 0, extra: 0, unpaid: 0, paid: 0, basePaid: 0, baseAll: 0 };
-    for (const w of weeks) for (const f of ['worked', 'extra', 'unpaid', 'paid', 'basePaid', 'baseAll']) t[f] += w[f];
+    const t = { weeks, worked: 0, extra: 0, unpaid: 0, paid: 0, basePaid: 0, baseAll: 0, prem: 0 };
+    for (const w of weeks) for (const f of ['worked', 'extra', 'unpaid', 'paid', 'basePaid', 'baseAll', 'prem']) t[f] += w[f];
     return t;
   }
 
@@ -96,6 +120,7 @@
       run[k] = before + n;
       if (keep && !keep(date)) continue;
       minutes += n; pay += weekPay(before + n, cfg) - weekPay(before, cfg);
+      if (cfg.premOn && n) pay += premium(manual(date, plan[date].s, plan[date].e, cfg.cut), cfg);
     }
     return { minutes, base: pay };
   }
@@ -128,6 +153,6 @@
     return Object.assign(out, manual);
   }
 
-  const C = { DEFAULTS, KINDS, iso, parse, addDays, monday, worked, planMinutes, base, split, weekPay, money, netParts, totals, forecast, manual, rotaIndex, schedule };
+  const C = { DEFAULTS, KINDS, iso, parse, addDays, monday, worked, planMinutes, base, split, weekPay, money, netParts, totals, forecast, premium, manual, rotaIndex, schedule };
   if (typeof module !== 'undefined') module.exports = C; else root.C = C;
 })(this);

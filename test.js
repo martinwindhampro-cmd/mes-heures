@@ -279,7 +279,36 @@ const cdi = CT.parse('CONTRAT A DUREE INDETERMINEE\nà compter du 01/09/2026\nSa
 assert.deepStrictEqual([cdi.kind, cdi.from, cdi.to, cdi.monthly, cdi.rate], ['cdi', '2026-09-01', undefined, 2150, 14.18]);
 const bad = CT.parse('39 heures hebdomadaires '+String.fromCharCode(10)+'un Salaire mensuel fixé à 1996.96 euros bruts pour 469h').found;   // « 169h » mal lu
 assert.strictEqual(bad.rate, 11.82);
+const clause = CT.parse('CONTRAT DE MISSION' + String.fromCharCode(10) + 'SECURITE : l entreprise utilisatrice (ci-apres : EU ) est astreinte a respecter le code' + String.fromCharCode(10) + 'Taux horaire de reference 12,510 Eur').found;
+assert.ok(!clause.client || !/astreinte|ci-apr/i.test(clause.client));
 assert.deepStrictEqual(CT.parse('Bonjour, voici une recette de tarte.').found, {});
 assert.deepStrictEqual(CT.parse('').perks, []);
+
+/* ---- Majorations nuit / dimanche / férié ---- */
+const pc = { ...C.DEFAULTS, rate: 10, premOn: 1, nightPct: 25, sunPct: 25, holPct: 100 };
+const dayOf = (date, s, e) => C.manual(date, s, e, 0);
+assert.strictEqual(C.premium(dayOf('2026-12-13', '08:00', '16:00'), { ...pc, premOn: 0 }), 0);
+assert.ok(Math.abs(C.premium(dayOf('2026-12-13', '08:00', '16:00'), pc) - 20) < 1e-9);    // dimanche 8 h × 10 × 25 %
+assert.ok(Math.abs(C.premium(dayOf('2026-12-07', '20:00', '23:00'), pc) - 5) < 1e-9);     // nuit : 2 h après 21 h
+assert.ok(Math.abs(C.premium(dayOf('2026-12-25', '08:00', '12:00'), pc) - 40) < 1e-9);    // Noël 4 h × 100 %
+assert.ok(Math.abs(C.premium(dayOf('2026-12-12', '22:00', '02:00'), pc) - 10) < 1e-9);    // samedi soir → dimanche : la plus forte, pas la somme
+assert.ok(Math.abs(C.premium(dayOf('2026-12-13', '20:00', '23:00'), pc) - 7.5) < 1e-9);   // dimanche et nuit se recoupent
+assert.ok(Math.abs(C.premium(dayOf('2026-12-09', '08:00', '16:00'), pc)) < 1e-9);         // mercredi de jour : rien
+const pcut = C.premium(C.manual('2026-12-13', '08:00', '16:00', 60), pc);                 // pause de 1 h : 7 h payées sur 8
+assert.ok(Math.abs(pcut - 17.5) < 1e-9);
+const d8 = { ...dayOf('2026-12-13', '08:00', '16:00'), base: 480 };
+const pt = C.totals([d8], {}, pc);
+assert.ok(Math.abs(pt.basePaid - (C.weekPay(480, pc) + 20)) < 1e-9 && Math.abs(pt.prem - 20) < 1e-9);
+assert.strictEqual(C.totals([d8], {}, { ...pc, premOn: 0 }).prem, 0);
+const pf = C.forecast({ '2026-12-13': { s: '08:00', e: '16:00' } }, pc);
+assert.ok(Math.abs(pf.base - (C.weekPay(480, pc) + 20)) < 1e-9);
+/* fiche de paie : fusion par date de modification */
+const sa = D.normalize({ jobs: [{ id: 'abcd1234', mod: 1, cfg: {}, slips: { '2026-11': { h: 140, brut: 1500, net: 1170, mod: 5 } } }] });
+const sb = D.normalize({ jobs: [{ id: 'abcd1234', mod: 1, cfg: {}, slips: { '2026-11': { h: 151, brut: 1600, net: 1250, mod: 9 }, '2026-12': { h: 10, brut: '', net: 'x', mod: 2 } } }] });
+const sm = D.merge(sa, sb).jobs[0].slips;
+assert.deepStrictEqual([sm['2026-11'].h, sm['2026-12'].net, sm['2026-12'].brut], [151, '', '']);
+assert.strictEqual(D.normalize({ jobs: [{ id: 'abcd1234', slips: { 'x': { h: 1 } } }] }).jobs[0].slips.x, undefined);
+const au = D.normalize({ jobs: [{ id: 'abcd1234', days: { '2026-12-01': { s: 1, e: 2, auto: true }, '2026-12-02': { s: 1, e: 2 } } }] }).jobs[0].days;
+assert.deepStrictEqual([au['2026-12-01'].auto, au['2026-12-02'].auto], [true, undefined]);
 
 console.log('TOUT EST OK');
