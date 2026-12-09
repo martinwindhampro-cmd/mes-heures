@@ -4,7 +4,9 @@ const STEP = 15;
 const LETTERS = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
 const DAYNAMES = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
 const ICONS = {
-  now: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  home: '<path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/>',
+  now: '<path d="M12 20h9M16.500 3.500a2.100 2.100 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+  leave: '<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>',
   days: '<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>',
   plan: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>',
   sum: '<path d="M5 20v-8M12 20V4M19 20v-5"/>',
@@ -34,9 +36,11 @@ function sched(around) {
   return C.schedule(J.cfg, J.rota, J.plan, C.addDays(far, 62));
 }
 const dur = m => `${Math.floor(m / 60)} h ${String(Math.round(m % 60)).padStart(2, '0')}`;
+const fr = n => String(n).replace('.', ',');
 const eur = v => v.toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' });
 const dlabel = (s, o) => C.parse(s).toLocaleDateString('fr-FR', o || { weekday: 'short', day: 'numeric', month: 'short' });
 const short = s => dlabel(s, { day: 'numeric', month: 'short' });
+const cap = t => t.charAt(0).toUpperCase() + t.slice(1);
 const mlabel = m => dlabel(m + '-15', { month: 'long', year: 'numeric' });
 const clockOf = ms => new Date(ms).toTimeString().slice(0, 5);
 const list = () => Object.values(J.days).sort((a, b) => a.date < b.date ? -1 : 1);
@@ -70,7 +74,9 @@ function forecastCard(keep, title, around) {
 }
 
 /* ---------- Ma journée ---------- */
-let tab = 'now', sel = today(), psel = today(), period = 'month', month = today().slice(0, 7);
+let tab = 'home', sel = today(), psel = today(), period = 'month', month = today().slice(0, 7);
+const sub = { now: 'day', leave: 'mine', sum: 'month', prof: 'contract' };
+let sheet = null, imp = null;
 let mode = 'unpaid', part = 0, dirty = false;
 const cutOf = date => J.days[date] ? J.days[date].cut : J.cfg.cut;
 
@@ -83,7 +89,7 @@ function proposed(date) {
   return { s: '08:00', e: hhmm(480 + (base || J.cfg.dayBase) + J.cfg.cut), base };
 }
 function open(date) {
-  sel = date; tab = 'now'; dirty = false;
+  sel = date; tab = 'now'; sub.now = 'day'; sheet = null; dirty = false;
   if (J) {
     const d = J.days[date], x = d && C.split(d, sched(), J.cfg);
     mode = !x || !x.extra || x.unpaid === x.extra ? 'unpaid' : x.unpaid === 0 ? 'paid' : 'part';
@@ -104,12 +110,13 @@ function strip() {
   return weekNav('week', start) + `<div class="strip">${days}</div>`;
 }
 const stepper = (id, minus, plus, middle) => `<div class="stepper"><button data-a="step" data-f="${id}" data-n="-${STEP}" aria-label="${minus}">−</button>${middle}<button data-a="step" data-f="${id}" data-n="${STEP}" aria-label="${plus}">+</button></div>`;
+const subnav = (key, options) => `<div class="subnav">${seg('sub', options, sub[key], `data-t="${key}"`)}</div>`;
 const jobChip = () => `<button class="job" data-a="tab" data-t="prof"><i></i><span>${esc(jobName(J))}${J.cfg.client ? ' · ' + esc(J.cfg.client) : ''}</span></button>`;
-function vNow() {
+function vNowDay() {
   const d = J.days[sel], p = sched()[sel], v = proposed(sel);
   const planned = !p ? 'Pas de planning ce jour' : p.off ? 'Repos prévu' : `Prévu ${p.s} – ${p.e}`;
   const time = (id, label, value) => `<div class="field"><span>${label}</span>${stepper(id, `${label} 15 minutes plus tôt`, `${label} 15 minutes plus tard`, `<input id="${id}" type="time" value="${value}" aria-label="${label}">`)}</div>`;
-  return `${jobChip()}<h1>${dlabel(sel, { weekday: 'long', day: 'numeric', month: 'long' })}</h1><p class="mut">${planned}</p>
+  return `${subnav('now', [['day', 'Saisir'], ['list', 'Mes jours']])}${jobChip()}<h1>${dlabel(sel, { weekday: 'long', day: 'numeric', month: 'long' })}</h1><p class="mut">${planned}</p>
     ${J.cfg.rate ? '' : '<div class="alert">Indiquez votre taux horaire dans le Profil.</div>'}
     ${strip()}
     <div class="card" id="form">
@@ -127,6 +134,7 @@ function vNow() {
     <div class="card"><h2 id="t-day"></h2><div id="live-day"></div></div>
     <div class="card"><h2 id="t-week"></h2><div id="live-week"></div></div>`;
 }
+const vNow = () => sub.now === 'list' ? subnav('now', [['day', 'Saisir'], ['list', 'Mes jours']]) + vDays() : vNowDay();
 /* La journée telle qu'elle est affichée, ou null si incomplète. */
 function draft() {
   const s = $('#f-s').value, e = $('#f-e').value;
@@ -189,7 +197,7 @@ function vPlan() {
       <div class="row" style="margin-top:6px"><label>Début<input type="time" data-f="s" value="${p.s || ''}" ${p.off ? 'disabled' : ''}></label><label>Fin<input type="time" data-f="e" value="${p.e || ''}" ${p.off ? 'disabled' : ''}></label></div>
       ${J.rota.on ? `<button class="small" style="margin-top:8px" data-a="usual" data-d="${date}" ${J.plan[date] ? '' : 'hidden'}>Exception · revenir à l’habituel</button>` : ''}</div>`;
   }).join('');
-  return `<h1>Planning</h1><p class="mut">${J.rota.on ? 'Pré-rempli avec vos horaires habituels. Changez un jour pour créer une exception.' : 'Pour pré-remplir automatiquement, activez les horaires habituels dans le Profil.'}</p>
+  return `<h2 style="margin-top:22px">Planning semaine par semaine</h2><p class="mut">${J.rota.on ? 'Pré-rempli avec vos horaires habituels. Changez un jour pour créer une exception.' : 'Pour pré-remplir automatiquement, activez les horaires habituels dans le Profil.'}</p>
     ${weekNav('pweek', start)}${model}<div class="card">${rows}</div><div class="card" id="forecast">${planForecast()}</div>`;
 }
 function planForecast() {
@@ -198,7 +206,10 @@ function planForecast() {
 }
 
 /* ---------- Bilan ---------- */
+const SUMS = [['month', 'Ce mois'], ['hist', 'Historique'], ['all', 'Contrat']];
 function vSum() {
+  period = sub.sum === 'all' ? 'all' : 'month';
+  if (sub.sum === 'hist') return vHist();
   const inside = period === 'month' ? d => d.startsWith(month) : () => true;
   const plan = sched();
   const t = C.totals(list(), plan, J.cfg, inside);
@@ -206,7 +217,7 @@ function vSum() {
   const weeks = t.weeks.map(w => `<tr><td>${short(w.start)}</td><td>${dur(w.worked)}</td><td>${dur(w.unpaid)}</td><td class="green">${eur(C.netParts(w.basePaid, J.cfg).total)}</td></tr>`).join('');
   const name = period === 'month' ? mlabel(month) : 'tout le contrat';
   const whole = period === 'all' && !J.cfg.to;
-  return `<h1>Bilan</h1><div style="margin-top:12px">${seg('period', [['month', 'Par mois'], ['all', 'Tout le contrat']], period)}</div>
+  return `<h1>Bilan</h1>${subnav('sum', SUMS)}
     ${period === 'month' ? `<div class="head weeknav"><button data-a="month" data-n="-1" aria-label="Mois précédent">‹</button><b>${mlabel(month)}</b><button data-a="month" data-n="1" aria-label="Mois suivant">›</button></div>` : ''}
     <div class="hero"><small>Net à toucher · ${name}</small><b>${eur(p.total)}</b><small>${dur(t.paid)} payées · ${eur(C.money(t.basePaid, J.cfg).brut)} brut</small>
       <p><span>Si tout était payé</span><strong>${eur(a.total)}</strong></p></div>
@@ -249,28 +260,208 @@ function vAccount() {
     <div class="row"><button data-a="signout">Se déconnecter</button></div>
     <button class="link" data-a="delacct">Supprimer mon compte et mes données en ligne</button></div>`;
 }
-function vProf() {
+/* ---------- Accueil : calendrier du mois ---------- */
+const KIND_LABEL = { worked: 'Travaillé', rest: 'Repos', holiday: 'Férié', absence: 'Absence', maladie: 'Maladie', conge: 'Congé payé', plan: 'Prévu', miss: 'À saisir' };
+const LEGEND = [['worked', 'Travaillé'], ['rest', 'Repos'], ['holiday', 'Férié'], ['absence', 'Absence'], ['conge', 'Congé'], ['plan', 'Prévu'], ['miss', 'À saisir']];
+const monthNav = () => `<div class="head weeknav"><button data-a="month" data-n="-1" aria-label="Mois précédent">‹</button><b>${cap(mlabel(month))}</b><button data-a="month" data-n="1" aria-label="Mois suivant">›</button></div>`;
+function nextHolidays(from, n) {
+  const out = [], y = +from.slice(0, 4);
+  for (const date of Object.keys({ ...L.holidays(y), ...L.holidays(y + 1) }).sort()) if (date >= from && out.length < n) out.push(date);
+  return out;
+}
+function vHome() {
+  const plan = sched(), cells = L.monthGrid(J, plan, month, today()), cnt = L.monthCounts(cells);
+  const inM = d => d.startsWith(month), t = C.totals(list(), plan, J.cfg, inM);
+  const net = C.netParts(t.basePaid, J.cfg).total, f = C.forecast(plan, J.cfg, inM), fnet = f.minutes ? C.netParts(f.base, J.cfg).total : 0;
+  const head = LETTERS.map(l => `<span>${l}</span>`).join('');
+  const grid = cells.map(c => {
+    const d = J.days[c.date], note = d ? Math.round(C.worked(d) / 6) / 10 + ' h' : '';
+    return `<button data-a="daysheet" data-d="${c.date}" class="cal k-${c.kind} ${c.in ? '' : 'out'} ${c.date === today() ? 'today' : ''}" aria-label="${dlabel(c.date)} : ${KIND_LABEL[c.kind] || 'Hors contrat'}${c.holiday ? ', ' + c.holiday : ''}"><b>${C.parse(c.date).getDate()}</b><i>${c.in ? note : ''}</i></button>`;
+  }).join('');
+  const lv = L.leave(J, today()), nh = nextHolidays(today(), 1)[0];
+  const pills = [cnt.worked && `<span class="pill ok">${cnt.worked} jour${cnt.worked > 1 ? 's' : ''} travaillé${cnt.worked > 1 ? 's' : ''}</span>`, cnt.miss && `<span class="pill warn">${cnt.miss} à saisir</span>`,
+    (cnt.absence + cnt.maladie) && `<span class="pill no">${cnt.absence + cnt.maladie} absence${cnt.absence + cnt.maladie > 1 ? 's' : ''}</span>`, cnt.conge && `<span class="pill vio">${cnt.conge} congé${cnt.conge > 1 ? 's' : ''}</span>`].filter(Boolean).join('');
+  return `${jobChip()}<h1>Accueil</h1>
+    <div class="hero"><small>Net payé · ${mlabel(month)}</small><b>${eur(net)}</b><small>${dur(t.paid)} travaillées${t.unpaid ? ` · ${dur(t.unpaid)} sup non payées` : ''}</small>
+      ${fnet ? `<p><span>Prévu sur le mois entier</span><strong>${eur(fnet)}</strong></p>` : ''}</div>
+    <div class="card">${monthNav()}<div class="cal-head">${head}</div><div class="cal-grid">${grid}</div>
+      <div class="legend">${LEGEND.map(([k, l]) => `<span><i class="dot k-${k}"></i>${l}</span>`).join('')}</div>
+      <p class="mut" style="margin-top:8px">Touchez un jour pour saisir vos heures ou noter un congé, une absence.</p></div>
+    ${pills ? `<div class="pills" style="margin-top:12px">${pills}</div>` : ''}
+    <div class="card"><div class="head"><div><small class="mut">Prochain jour férié</small><div><b>${nh ? esc(dlabel(nh, { weekday: 'long', day: 'numeric', month: 'long' })) : '—'}</b></div><div class="mut">${nh ? esc(L.holiday(nh)) : ''}</div></div>
+      <button class="small" data-a="tab" data-t="leave">Congés</button></div>
+      ${lv.rate > 0 ? `<p class="mut" style="margin-top:10px">Congés restants : <b>${fr(lv.left)} jour${lv.left > 1 ? 's' : ''}</b></p>` : ''}</div>`;
+}
+
+/* La fiche d'un jour : ce que l'on peut y faire. */
+function vSheet() {
+  const plan = sched(sheet), k = L.dayKind(J, plan, sheet, today()), p = plan[sheet], d = J.days[sheet], h = L.holiday(sheet);
+  const info = [KIND_LABEL[k] || 'Hors contrat', h, d ? `${clockOf(d.s)} – ${clockOf(d.e)}` : p && !p.off ? `${p.s} – ${p.e}` : ''].filter(Boolean).map(esc).join(' · ');
+  const marked = !!J.abs[sheet];
+  const b = (key, label, cls) => `<button data-a="mark" data-k="${key}" class="${cls || ''}">${label}</button>`;
+  return `<button class="backdrop" data-a="closesheet" aria-label="Fermer"></button>
+    <div class="panel" role="dialog" aria-label="${esc(dlabel(sheet))}"><div class="grab"></div>
+      <h2 style="margin-bottom:2px">${esc(dlabel(sheet, { weekday: 'long', day: 'numeric', month: 'long' }))}</h2><p class="mut" style="margin-bottom:12px">${info}</p>
+      <button class="main big" style="margin-top:0" data-a="gowrite" data-d="${sheet}">${d ? 'Voir ou modifier mes heures' : 'Saisir mes heures'}</button>
+      <div class="row">${b('conge', 'Congé payé', k === 'conge' ? 'on' : '')}${b('maladie', 'Maladie', k === 'maladie' ? 'on' : '')}${b('absence', 'Absence', k === 'absence' ? 'on' : '')}</div>
+      ${marked ? `<button class="link" style="color:var(--mut)" data-a="mark" data-k="clear">Retirer ce marquage</button>` : ''}
+      <button class="link" style="color:var(--mut)" data-a="closesheet">Fermer</button></div>`;
+}
+
+/* ---------- Congés ---------- */
+let ideaList = [];
+function vLeave() {
+  const lv = L.leave(J, today());
+  const sub_ = subnav('leave', [['mine', 'Mes congés'], ['ideas', 'Idées']]);
+  if (sub.leave === 'ideas') return `<h1>Congés</h1>${sub_}${vIdeas(lv)}`;
+  const t = C.totals(list(), sched(), J.cfg, () => true), ind = C.netParts(t.basePaid, J.cfg);
+  const marks = Object.keys(J.abs).filter(d => J.abs[d].k === 'conge').sort().reverse();
+  const hero = lv.rate > 0
+    ? `<div class="hero"><small>Congés restants</small><b>${fr(lv.left)} jour${lv.left > 1 ? 's' : ''}</b><small>${fr(lv.acquired)} acquis · ${lv.taken} pris${lv.planned ? ` · ${lv.planned} déjà posés à venir` : ''}</small></div>`
+    : lv.indemnity ? `<div class="hero"><small>Indemnité de congés payés (${J.cfg.iccp} %)</small><b>${eur(ind.iccp)}</b><small>déjà acquise sur vos heures, versée en fin de contrat</small></div>`
+      : `<div class="hero"><small>Congés</small><b>—</b><small>Indiquez vos jours acquis par mois plus bas</small></div>`;
+  return `<h1>Congés</h1>${sub_}${hero}
+    <div class="card"><h2>Poser des congés</h2><div class="row" style="margin-top:0"><label>Du<input id="lv-from" type="date" value="${today()}"></label><label>Au<input id="lv-to" type="date" value="${today()}"></label></div>
+      <button class="main big" data-a="addleave" style="margin-top:12px">Ajouter ces jours</button><p class="mut" style="margin-top:8px">Seuls vos jours normalement travaillés sont comptés : week-ends, repos et jours fériés sont ignorés.</p></div>
+    <div class="card"><h2>Congés notés</h2>${marks.length ? marks.map(d => `<div class="item"><div class="head"><b>${esc(dlabel(d, { weekday: 'long', day: 'numeric', month: 'long' }))}</b><button class="small" data-a="unmark" data-d="${d}">Retirer</button></div></div>`).join('') : '<p class="mut">Aucun pour l’instant.</p>'}</div>
+    <div class="card"><h2>Régler mes congés</h2><div class="row" style="margin-top:0">${field('cpRate', 'Jours acquis par mois')}${field('cpOpen', 'Déjà acquis au départ')}</div>
+      <p class="mut" style="margin-top:8px">Un CDI ou un contrat classique donne en général 2,5 jours ouvrables par mois (30 par an). En intérim ou en CDD, les congés sont le plus souvent payés en fin de contrat : laissez 0.</p></div>`;
+}
+function vIdeas(lv) {
+  const plan = sched(C.addDays(today(), 400));
+  const on = lv.rate > 0 || !lv.indemnity;
+  const small = on ? L.ideas(J, plan, today(), { maxLeave: 2, limit: 4 }) : [], big = on ? L.ideas(J, plan, today(), { maxLeave: 5, minRatio: 1.6, minTotal: 8, limit: 2 }) : [];
+  ideaList = [...small, ...big];
+  const card = (c, i) => `<div class="card idea"><div class="head"><div><b>${esc(dlabel(c.from, { weekday: 'short', day: 'numeric', month: 'long' }))} → ${esc(dlabel(c.to, { weekday: 'short', day: 'numeric', month: 'long' }))}</b>
+      <div class="mut">${c.leave.length} jour${c.leave.length > 1 ? 's' : ''} posé${c.leave.length > 1 ? 's' : ''} · <b>${c.total} jours de repos</b></div><div class="mut">${esc(c.label)}</div></div>
+      <button class="small" data-a="takeidea" data-i="${i}">Poser</button></div></div>`;
+  const cards = (small.length ? '<h2 class="sect">Petites pauses</h2>' + small.map((c, i) => card(c, i)).join('') : '') + (big.length ? '<h2 class="sect">Une vraie coupure</h2>' + big.map((c, i) => card(c, small.length + i)).join('') : '');
+  const hol = nextHolidays(today(), 6).map(d => `<div class="item"><div class="head"><span>${esc(dlabel(d, { weekday: 'long', day: 'numeric', month: 'long' }))}</span><span class="mut">${esc(L.holiday(d))}</span></div></div>`).join('');
+  const none = lv.indemnity && !(lv.rate > 0) ? '<div class="card empty">Vos congés sont payés en fin de contrat : pas de jours à poser.<br>Les idées apparaissent dès que vous avez des jours de congé acquis (voir « Mes congés »).</div>'
+    : '<div class="card empty">Pas d’idée intéressante pour le moment.</div>';
+  return `<p class="mut" style="margin-top:12px">Quelques idées, sans obligation : des jours à poser autour des ponts et jours fériés pour obtenir plus de repos.</p>${cards || none}
+    <div class="card"><h2>Prochains jours fériés</h2>${hol}</div>`;
+}
+
+/* ---------- Historique des mois ---------- */
+function vHist() {
+  const rows = L.history(J, sched()), max = Math.max(1, ...rows.map(r => r.net));
+  const total = rows.reduce((a, r) => ({ net: a.net + r.net, w: a.w + r.worked }), { net: 0, w: 0 });
+  const cards = rows.map(r => `<div class="card hist"><div class="head"><h2 style="margin:0">${esc(cap(mlabel(r.month)))}</h2><b class="green">${eur(r.net)}</b></div>
+    <div class="bar"><i style="width:${Math.max(3, Math.round(r.net / max * 100))}%"></i></div>
+    <div class="pills" style="margin:10px 0 0"><span class="pill">${dur(r.worked)} travaillées</span><span class="pill">${r.days} jour${r.days > 1 ? 's' : ''}</span>${r.extra ? `<span class="pill warn">${dur(r.extra)} sup${r.unpaid ? ` dont ${dur(r.unpaid)} non payées` : ''}</span>` : ''}
+    ${r.conge ? `<span class="pill vio">${r.conge} congé${r.conge > 1 ? 's' : ''}</span>` : ''}${r.maladie ? `<span class="pill no">${r.maladie} maladie</span>` : ''}${r.absence ? `<span class="pill no">${r.absence} absence${r.absence > 1 ? 's' : ''}</span>` : ''}</div>
+    ${r.netAll - r.net > 0.5 ? `<p class="mut" style="margin-top:8px">Si tout avait été payé : ${eur(r.netAll)}</p>` : ''}</div>`).join('');
+  return `<h1>Bilan</h1>${subnav('sum', SUMS)}
+    ${rows.length ? `<div class="hero"><small>Total depuis le début</small><b>${eur(total.net)}</b><small>${dur(total.w)} travaillées sur ${rows.length} mois</small></div>${cards}` : '<div class="card empty">Pas encore d’historique.<br>Il se remplit au fil de vos journées enregistrées.</div>'}`;
+}
+
+/* ---------- Lecture d'un contrat PDF ---------- */
+const FOUND_LABELS = { kind: 'Type de contrat', job: 'Poste', client: 'Entreprise', agency: 'Agence', place: 'Lieu', from: 'Début', to: 'Fin', flex: 'Souplesse jusqu’au', week: 'Heures par semaine', rate: 'Taux horaire brut', monthly: 'Salaire mensuel brut', ifm: 'Prime de fin de contrat', iccp: 'Congés payés', trial: 'Période d’essai', convention: 'Convention collective' };
+function foundValue(k, v) {
+  if (k === 'kind') return C.KINDS[v].label;
+  if (['from', 'to', 'flex'].includes(k)) return dlabel(v, { day: 'numeric', month: 'long', year: 'numeric' });
+  if (k === 'rate') return `${String(v).replace('.', ',')} €/h`;
+  if (k === 'monthly') return eur(v);
+  if (k === 'week') return `${String(v).replace('.', ',')} h`;
+  if (k === 'ifm' || k === 'iccp') return `${v} %`;
+  return String(v);
+}
+/* Un contrat déjà dans l'appli qui ressemble à celui lu (même entreprise, ou mêmes dates). */
+function sameJob(f) {
+  const n = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  return DB.jobs.find(j => (f.client && n(j.cfg.client) && n(j.cfg.client) === n(f.client)) || (f.from && j.cfg.from === f.from && (!f.to || j.cfg.to === f.to))) || null;
+}
+function vImport() {
+  if (!imp) return `<div class="card"><h2>Lire mon contrat</h2><p class="mut" style="margin-bottom:10px">Déposez votre contrat en PDF (même un scan) : l’appli repère le type, l’entreprise, le lieu, le taux, les dates et les avantages. La lecture se fait sur votre téléphone, le fichier n’est envoyé nulle part.</p>
+    <button class="main big" style="margin-top:0" data-a="pickpdf">Choisir un PDF</button></div>`;
+  if (imp.busy) return `<div class="card"><h2>Lecture en cours…</h2><p class="mut">${esc(imp.msg)}</p><div class="bar" style="margin-top:12px"><i style="width:${Math.round(imp.pct * 100)}%"></i></div><p class="mut" style="margin-top:8px">Un scan peut prendre une minute la première fois.</p></div>`;
+  if (imp.err) return `<div class="card"><h2>Lecture impossible</h2><p class="mut">${esc(imp.err)}</p><button data-a="dropimp" style="width:100%;margin-top:12px">Fermer</button></div>`;
+  const f = imp.found, rows = Object.keys(FOUND_LABELS).filter(k => k in f).map(k => `<tr><td>${FOUND_LABELS[k]}</td><td>${esc(foundValue(k, f[k]))}</td></tr>`).join('');
+  const same = sameJob(f), perks = imp.perks.map(p => `<tr><td>${esc(p.l)}</td><td>${esc(p.v)}</td></tr>`).join('');
+  const hours = f.start && f.end ? `<tr><td>Horaires</td><td>${f.start} – ${f.end}</td></tr>` : '';
+  const lead = same
+    ? `<button class="main big" style="margin-top:12px" data-a="applypdf" data-t="${same.id}">Mettre à jour « ${esc(jobName(same))} »</button><button class="big" style="margin-top:8px" data-a="applypdf" data-t="new">Créer un nouveau contrat</button>`
+    : `<button class="main big" style="margin-top:12px" data-a="applypdf" data-t="new">Créer ce contrat</button>${J ? `<button class="big" style="margin-top:8px" data-a="applypdf" data-t="${J.id}">Mettre à jour « ${esc(jobName(J))} »</button>` : ''}`;
+  return `<div class="card"><h2>Ce que j’ai trouvé</h2>${imp.score < 3 ? '<div class="alert" style="margin-top:0">Peu d’informations reconnues : vérifiez bien ou complétez à la main.</div>' : ''}
+    <p class="mut">${same ? `Ressemble à votre contrat « ${esc(jobName(same))} ».` : 'Nouveau contrat détecté.'}${imp.ocr ? ' Document scanné : relisez les valeurs.' : ''}</p>
+    <table>${rows}${hours}${perks}</table>${lead}<button class="link" style="color:var(--mut)" data-a="dropimp">Annuler</button></div>`;
+}
+/* Les réglages d'un contrat lu : seulement ce qui a été trouvé. */
+function patchFromFound(f) {
+  const cfg = {};
+  for (const k of ['kind', 'job', 'client', 'agency', 'place', 'from', 'to', 'flex', 'rate', 'monthly', 'week', 'trial', 'convention']) if (k in f) cfg[k] = f[k];
+  const kind = C.KINDS[f.kind] ? f.kind : null;
+  if (kind) Object.assign(cfg, { ifm: C.KINDS[kind].ifm, iccp: C.KINDS[kind].iccp, cpRate: C.KINDS[kind].cp });
+  if ('ifm' in f) cfg.ifm = f.ifm;
+  if ('iccp' in f) cfg.iccp = f.iccp;
+  if (f.week) cfg.dayBase = Math.round(f.week / 5 * 60);
+  return cfg;
+}
+function applyRota(job, f) {
+  if (!(f.start && f.end)) return;
+  job.rota.on = true; job.rota.n = 1;
+  job.rota.weeks[0] = { s: f.start, e: f.end, days: [true, true, true, true, true, false, false] };
+}
+async function readPdf(file) {
+  imp = { busy: true, msg: 'Ouverture…', pct: 0.02 }; redraw();
+  try {
+    const r = await PDFRead.read(file, (msg, pct) => { imp = { busy: true, msg, pct }; if (tab === 'prof' && sub.prof === 'contract') redraw(); });
+    const p = CT.parse(r.text);
+    imp = p.score ? { found: p.found, perks: p.perks, score: p.score, ocr: r.ocr } : { err: 'Je n’ai reconnu aucun élément de contrat dans ce fichier. Est-ce bien un contrat de travail lisible ?' };
+  } catch { imp = { err: 'Ce fichier ne peut pas être lu. Essayez un autre PDF, ou saisissez les informations à la main.' }; }
+  redraw();
+}
+
+/* ---------- Profil ---------- */
+const money_ = n => eur(Math.round(n * 100) / 100);
+function vSummary() {
+  const c = J.cfg;
+  if (!(c.rate > 0)) return '';
+  const monthlyBrut = c.rate * c.week * 52 / 12, real = c.rate * (1 + c.ifm / 100) * (1 + c.iccp / 100);
+  const rows = [['Taux horaire brut', `${String(c.rate).replace('.', ',')} €`], ['Salaire brut mensuel (base)', money_(monthlyBrut)], ['Net mensuel estimé', money_(monthlyBrut * c.net / 100)]];
+  if (c.ifm || c.iccp) rows.push([`Taux réel avec primes (+${c.ifm} % et +${c.iccp} %)`, `${real.toFixed(2).replace('.', ',')} €/h`], ['Net mensuel avec primes', money_(monthlyBrut * (1 + c.ifm / 100) * (1 + c.iccp / 100) * c.net / 100)]);
+  const perks = J.perks.map((p, i) => `<tr><td>${esc(p.l)}<div class="mut">${esc(p.v)}</div></td><td><button class="small" data-a="rmperk" data-i="${i}">Retirer</button></td></tr>`).join('');
+  return `<div class="card"><h2>Ce que rapporte le contrat</h2><table>${rows.map(([a, b]) => `<tr><td>${a}</td><td><b>${b}</b></td></tr>`).join('')}</table>
+    <p class="mut" style="margin-top:8px">Estimation sur ${c.week} h par semaine, net à ${c.net} % du brut.</p>
+    ${perks ? `<h2 style="margin-top:16px">Avantages</h2><table>${perks}</table>` : ''}</div>`;
+}
+function vContract() {
   const c = J.cfg;
   const jobs = DB.jobs.map(j => `<button data-a="job" data-v="${j.id}" class="${j === J ? 'on' : ''}"><span>${esc(jobName(j))}<small>${esc(jobSub(j))}</small></span><span>${j === J ? '✓' : ''}</span></button>`).join('');
-  return `<h1>Profil</h1><p class="mut">Modifications enregistrées automatiquement</p>
-    <div class="card"><h2>Mes contrats</h2><div class="stack jobs">${jobs}<button data-a="newjob">＋ Nouveau contrat</button></div></div>
-    ${vRota()}
+  return `<div class="card"><h2>Mes contrats</h2><div class="stack jobs">${jobs}<button data-a="newjob">＋ Nouveau contrat</button></div></div>
+    ${vImport()}
     <div class="card"><h2>Le travail</h2>${seg('kind', Object.entries(C.KINDS).map(([k, v]) => [k, v.label]), c.kind)}
-      <div class="stack" style="margin-top:12px">${field('job', 'Poste', 'text')}${field('client', 'Entreprise', 'text')}${c.kind === 'interim' ? field('agency', 'Agence', 'text') : ''}</div>
+      <div class="stack" style="margin-top:12px">${field('job', 'Poste', 'text')}${field('client', 'Entreprise', 'text')}${c.kind === 'interim' ? field('agency', 'Agence', 'text') : ''}${field('place', 'Lieu de travail', 'text')}</div>
       <div class="row">${field('from', 'Début', 'date')}${field('to', 'Fin (vide si aucune)', 'date')}</div>
-      ${c.kind === 'interim' ? `<div class="row">${field('flex', 'Fin de souplesse', 'date')}</div>` : ''}</div>
-    <div class="card"><h2>Heures</h2><div class="row" style="margin-top:0">${field('week', 'Par semaine (contrat)')}<label>Base par jour<input data-cfg="dayBase" type="time" value="${hhmm(c.dayBase)}"></label></div>
+      ${c.kind === 'interim' ? `<div class="row">${field('flex', 'Fin de souplesse', 'date')}</div>` : ''}
+      <div class="stack" style="margin-top:12px">${field('convention', 'Convention collective', 'text')}${field('trial', 'Période d’essai', 'text')}</div></div>
+    ${vSummary()}`;
+}
+function vHours() {
+  const c = J.cfg;
+  return `<div class="card"><h2>Heures</h2><div class="row" style="margin-top:0">${field('week', 'Par semaine (contrat)')}<label>Base par jour<input data-cfg="dayBase" type="time" value="${hhmm(c.dayBase)}"></label></div>
       <div class="row">${field('cut', 'Pause non payée (min/jour)')}</div>
-      <p class="mut" style="margin-top:8px">Laissez 0 si la pause est comptée. La base par jour sert les jours sans planning. La pause s’applique aux journées saisies ensuite.</p></div>
-    <div class="card"><h2>Rémunération</h2><div class="row" style="margin-top:0">${field('rate', 'Taux brut €/h')}${field('net', 'Net ≈ % du brut')}</div>
+      <p class="mut" style="margin-top:8px">Laissez 0 si la pause est comptée. La base par jour sert les jours sans planning. La pause s’applique aux journées saisies ensuite.</p></div>`;
+}
+function vPay() {
+  const c = J.cfg;
+  return `<div class="card"><h2>Rémunération</h2><div class="row" style="margin-top:0">${field('rate', 'Taux brut €/h')}${field('net', 'Net ≈ % du brut')}</div>
       <div class="row">${field('ifm', `${bonus()} %`)}${field('iccp', 'Congés payés %')}</div>
-      <p class="mut" style="margin-top:8px">Salaire mensuel : divisez le brut par le nombre d’heures du mois (151,67 pour 35 h). Net : environ 78 % du brut pour un non-cadre, 75 % pour un cadre.</p>
+      <div class="row">${field('monthly', 'Salaire mensuel brut (indicatif)')}</div>
+      <p class="mut" style="margin-top:8px">Si votre contrat donne un salaire mensuel, divisez-le par ses heures du mois (151,67 pour 35 h) pour obtenir le taux horaire. Net : environ 78 % du brut pour un non-cadre, 75 % pour un cadre.</p>
       <h2 style="margin-top:18px">Majoration des heures sup</h2>
-      <div class="row" style="margin-top:0">${field('maj1', 'Premières heures +%')}${field('tier', 'Nombre d’heures')}${field('maj2', 'Ensuite +%')}</div></div>
-    ${vAccount()}
+      <div class="row" style="margin-top:0">${field('maj1', 'Premières heures +%')}${field('tier', 'Nombre d’heures')}${field('maj2', 'Ensuite +%')}</div></div>`;
+}
+function vAcct() {
+  return `${vAccount()}
     <div class="card"><h2>Sauvegarde</h2><p class="mut" style="margin-bottom:10px">Vos données restent sur cet appareil. Sauvegardez-les de temps en temps, ou pour changer de téléphone.</p>
       <div class="row" style="margin-top:0"><button data-a="export">Sauvegarder</button><button data-a="import">Restaurer</button></div></div>
     <button class="link" data-a="deljob">Supprimer ce contrat</button>`;
+}
+function vProf() {
+  const body = sub.prof === 'hours' ? vRota() + vHours() + vPlan() : sub.prof === 'pay' ? vPay() : sub.prof === 'account' ? vAcct() : vContract();
+  return `<h1>Profil</h1><p class="mut">Modifications enregistrées automatiquement</p>${subnav('prof', [['contract', 'Contrat'], ['hours', 'Horaires'], ['pay', 'Paie'], ['account', 'Compte']])}${body}`;
 }
 
 /* ---------- Nouveau contrat ---------- */
@@ -279,7 +470,8 @@ let N = null;
 function vNew() {
   const f = (k, label, type, hint) => `<label>${label}<input data-new="${k}" type="${type}" ${type === 'number' ? 'step="any" min="0" inputmode="decimal"' : ''} placeholder="${hint || ''}" value="${esc(N[k])}"></label>`;
   return `${J ? '<h1>Nouveau contrat</h1>' : '<div class="welcome"><img class="logo" src="icon-180.png" alt=""><h1>Mes Heures</h1><p class="mut">Notez vos horaires le soir, voyez votre salaire et vos heures sup.</p></div>'}
-    <div class="card"><h2>Votre travail</h2>${seg('nkind', Object.entries(C.KINDS).map(([k, v]) => [k, v.label]), N.kind)}
+    ${vImport()}
+    <div class="card"><h2>${imp ? 'Ou saisissez à la main' : 'Votre travail'}</h2>${seg('nkind', Object.entries(C.KINDS).map(([k, v]) => [k, v.label]), N.kind)}
       <div class="stack" style="margin-top:12px">${f('job', 'Poste', 'text', 'Serveur, vendeuse, préparateur…')}${f('client', 'Entreprise (facultatif)', 'text')}</div>
       <div class="row">${f('rate', 'Taux brut €/h', 'number', 'Sur votre contrat')}${f('week', 'Heures par semaine', 'number')}</div>
       <div class="row">${f('from', 'Début', 'date')}${f('to', 'Fin (facultatif)', 'date')}</div>
@@ -298,7 +490,17 @@ function download(name, text, type) {
 }
 /* Redessine sans faire remonter la page. */
 function redraw() { const y = scrollY; render(); scrollTo(0, y); }
-function goto(t) { if (t === 'now') open(today()); else { tab = t; render(); } scrollTo(0, 0); }
+function goto(t) { sheet = null; if (t === 'now') open(today()); else { tab = t; render(); } scrollTo(0, 0); }
+/* Note des congés sur les jours normalement travaillés entre deux dates ; une journée déjà saisie est remplacée. */
+function markLeave(from, to) {
+  const plan = sched(to), now = Date.now();
+  for (let d = from; d <= to; d = C.addDays(d, 1)) {
+    if (!L.isWorkday(plan, d, J.plan) || !L.inContract(J.cfg, d)) continue;
+    if (J.days[d]) { delete J.days[d]; J.del[d] = now; }
+    J.abs[d] = { k: 'conge', mod: now + 1 };
+  }
+  edit();
+}
 let acctErr = '';
 const A = {
   signout: async () => { if (await Sync.flush() || confirm('Des modifications ne sont pas encore envoyées. Se déconnecter quand même ? Elles restent sur cet appareil.')) Sync.signOut(); },
@@ -307,6 +509,38 @@ const A = {
     try { await Sync.remove(); } catch { alert('Suppression impossible pour le moment. Déconnectez-vous, reconnectez-vous puis réessayez.'); }
   },
   tab: el => goto(el.dataset.t),
+  sub: el => { sub[el.dataset.t] = el.dataset.v; redraw(); },
+  daysheet: el => { sheet = el.dataset.d; redraw(); },
+  closesheet: () => { sheet = null; redraw(); },
+  gowrite: el => open(el.dataset.d),
+  mark(el) {
+    const d = sheet, k = el.dataset.k, now = Date.now();
+    if (k === 'clear') { delete J.abs[d]; J.del[d] = now; }
+    else { if (J.days[d]) { delete J.days[d]; J.del[d] = now; } J.abs[d] = { k, mod: now + 1 }; }
+    sheet = null; edit(); redraw();
+  },
+  unmark: el => { delete J.abs[el.dataset.d]; J.del[el.dataset.d] = Date.now(); edit(); redraw(); },
+  addleave() {
+    const from = $('#lv-from').value, to = $('#lv-to').value;
+    if (!from || !to || to < from) return;
+    markLeave(from, to); redraw();
+  },
+  takeidea: el => { const c = ideaList[+el.dataset.i]; if (c) { markLeave(c.from, c.to); sub.leave = 'mine'; redraw(); } },
+  pickpdf: () => $('#pdf').click(),
+  dropimp: () => { imp = null; redraw(); },
+  rmperk: el => { J.perks.splice(+el.dataset.i, 1); edit(); redraw(); },
+  applypdf(el) {
+    const f = imp.found, patch = patchFromFound(f);
+    if (el.dataset.t === 'new') {
+      const j = D.newJob(patch); applyRota(j, f); j.perks = imp.perks.slice();
+      j.mod = Date.now(); DB.jobs.push(j); useJob(j.id);
+    } else {
+      useJob(el.dataset.t); Object.assign(J.cfg, patch); applyRota(J, f);
+      if (imp.perks.length) J.perks = imp.perks.slice();
+      J.mod = Date.now();
+    }
+    save(); imp = null; N = null; month = today().slice(0, 7); sub.prof = 'contract'; redraw();
+  },
   pick: el => { const from = tab; open(el.dataset.d); if (from !== 'now') scrollTo(0, 0); },
   week: el => open(C.addDays(sel, +el.dataset.n)),
   pweek: el => { psel = C.addDays(psel, +el.dataset.n); redraw(); },
@@ -334,7 +568,12 @@ const A = {
   },
   mode: el => { mode = el.dataset.v; touched(); },
   del() { if (confirm('Supprimer cette journée ?')) { J.del[sel] = Date.now(); delete J.days[sel]; edit(); open(sel); } },
-  saveday() { const d = draft(); if (!d) return; d.mod = Date.now(); J.days[sel] = d; edit(); dirty = false; redraw(); },
+  saveday() {
+    const d = draft(); if (!d) return;
+    const now = Date.now(); d.mod = now + 1;
+    if (J.abs[sel]) { delete J.abs[sel]; J.del[sel] = now; }
+    J.days[sel] = d; edit(); dirty = false; redraw();
+  },
   usual: el => { delete J.plan[el.dataset.d]; edit(); redraw(); },
   same: el => { J.rota.on = el.dataset.v === '1'; edit(); redraw(); },
   count: el => { J.rota.n = +el.dataset.v; edit(); redraw(); },
@@ -399,6 +638,8 @@ document.addEventListener('change', async e => {
     if (typeof v === 'number' ? v >= 0 : el.type !== 'time') { J.cfg[k] = v; edit(); }
     /* Les dates changent le calendrier des semaines types : on le réaffiche. */
     if (el.type === 'date') redraw();
+  } else if (el.id === 'pdf' && el.files[0]) {
+    const file = el.files[0]; el.value = ''; readPdf(file);
   } else if (el.id === 'file' && el.files[0]) {
     try {
       const next = D.normalize(JSON.parse(await el.files[0].text()));
@@ -409,19 +650,21 @@ document.addEventListener('change', async e => {
   }
 });
 
-const VIEWS = { now: ['Journée', vNow], days: ['Heures', vDays], plan: ['Planning', vPlan], sum: ['Bilan', vSum], prof: ['Profil', vProf] };
+const VIEWS = { home: ['Accueil', vHome], now: ['Saisie', vNow], leave: ['Congés', vLeave], sum: ['Bilan', vSum], prof: ['Profil', vProf] };
 function render() {
   if (!J && !N) N = blank();
   $('#view').innerHTML = N ? vNew() : VIEWS[tab][1]();
   $('#nav').hidden = !!N;
   $('#nav').innerHTML = Object.entries(VIEWS).map(([k, v]) => `<button data-a="tab" data-t="${k}" class="${k === tab ? 'on' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg>${v[0]}</button>`).join('');
+  const box = $('#sheet');
+  box.innerHTML = sheet && !N ? vSheet() : ''; box.hidden = !(sheet && !N);
   if (!N) preview();
-  if (tab === 'prof' && !N) Sync.button($('#gbtn'));
+  if (tab === 'prof' && sub.prof === 'account' && !N) Sync.button($('#gbtn'));
 }
-open(today());
+open(today()); tab = 'home'; render();
 if (J) saveLocal();
 Sync.init({
-  gsi: () => { if (tab === 'prof' && !N) Sync.button($('#gbtn')); },
+  gsi: () => { if (tab === 'prof' && sub.prof === 'account' && !N) Sync.button($('#gbtn')); },
   error: e => { acctErr = e; redraw(); },
   status: () => { if (tab === 'prof' && !N && !(document.activeElement && document.activeElement.matches('input'))) redraw(); },
   user: () => { if (tab === 'prof' && !N) redraw(); },

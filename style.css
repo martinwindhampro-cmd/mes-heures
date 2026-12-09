@@ -112,3 +112,43 @@ nav button{flex:1;min-width:0;border:0;background:none;color:var(--mut);padding:
 nav button.on{background:var(--acc-soft);color:var(--acc)}
 nav svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 @media (max-width:340px){.stepper{grid-template-columns:48px minmax(0,1fr) 48px}.stepper input{font-size:26px}.card{padding:13px}table{font-size:13px}}
+
+/* sous-onglets */
+.subnav{margin-top:12px;position:sticky;top:0;z-index:1;padding:6px 0;background:linear-gradient(var(--bg) 80%,transparent)}
+.pill.vio{background:#ede9fe;color:#6d28d9}
+@media (prefers-color-scheme:dark){.pill.vio{background:#2e2150;color:#c4b5fd}}
+
+/* calendrier du mois */
+.cal-head,.cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
+.cal-head{margin-top:10px}.cal-head span{text-align:center;font-size:11px;font-weight:700;color:var(--mut)}
+.cal-grid{margin-top:6px}
+.cal{display:grid;align-content:center;justify-items:center;aspect-ratio:1;min-height:0;padding:0;border-radius:14px;border:2px solid transparent;background:var(--soft);color:var(--txt);line-height:1.1}
+.cal b{font-size:15px}.cal i{font-style:normal;font-size:9px;font-weight:600;min-height:11px;opacity:.9}
+.cal.out{opacity:.3}
+.cal.today{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--acc)}
+.k-worked{background:#16a34a;color:#fff}
+.k-rest{background:#3b82f6;color:#fff}
+.k-holiday{background:#111827;color:#fff;border-color:#4b5563}
+.k-absence,.k-maladie{background:#ef4444;color:#fff}
+.k-conge{background:#8b5cf6;color:#fff}
+.k-plan{background:#dcfce7;color:#166534;border-color:#86efac}
+.k-miss{background:#fff7ed;color:#9a3412;border:2px dashed #fb923c}
+.k-none{background:transparent;color:var(--mut)}
+@media (prefers-color-scheme:dark){.k-plan{background:#14341f;color:#86efac;border-color:#1f7a3f}.k-miss{background:#3a2412;color:#fdba74}.k-holiday{background:#000;border-color:#6b7280}}
+.legend{display:flex;flex-wrap:wrap;gap:6px 12px;margin-top:12px;font-size:12px;color:var(--mut)}
+.legend span{display:inline-flex;align-items:center;gap:5px}
+.dot{width:12px;height:12px;border-radius:4px;display:inline-block;border:2px solid transparent}
+.dot.k-plan{border-color:#86efac}.dot.k-miss{border:2px dashed #fb923c}
+
+/* fiche d'un jour */
+#sheet{position:fixed;inset:0;z-index:5;display:flex;align-items:flex-end;justify-content:center}
+#sheet .backdrop{position:absolute;inset:0;width:100%;border:0;border-radius:0;background:#0b0d1a80;padding:0}
+#sheet .panel{position:relative;width:min(520px,100%);background:var(--card);border-radius:24px 24px 0 0;padding:10px 18px calc(18px + env(safe-area-inset-bottom));box-shadow:0 -12px 40px -10px #0006;animation:up .18s ease-out}
+#sheet .grab{width:42px;height:5px;border-radius:9px;background:var(--line);margin:0 auto 14px}
+@keyframes up{from{transform:translateY(40px);opacity:.4}}
+
+/* barres, idées */
+.bar{height:8px;border-radius:9px;background:var(--soft);margin-top:10px;overflow:hidden}.bar i{display:block;height:100%;border-radius:9px;background:linear-gradient(90deg,var(--acc),var(--acc2))}
+.idea .head{align-items:flex-start}
+.hist .head{align-items:baseline}
+.sect{font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut);margin:20px 4px -4px}

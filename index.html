@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com https://apis.google.com https://accounts.google.com; style-src 'self' 'unsafe-inline' https://accounts.google.com; img-src 'self' data: https://*.googleusercontent.com; connect-src 'self' https://accounts.google.com https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://*.firebaseapp.com; frame-src https://*.firebaseapp.com https://accounts.google.com https://apis.google.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://www.gstatic.com https://apis.google.com https://accounts.google.com; style-src 'self' 'unsafe-inline' https://accounts.google.com; img-src 'self' data: https://*.googleusercontent.com; connect-src 'self' data: https://accounts.google.com https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://*.firebaseapp.com; frame-src https://*.firebaseapp.com https://accounts.google.com https://apis.google.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Mes Heures</title>
 <meta name="description" content="Suivi des heures travaillées, des heures sup et estimation du salaire.">
 <meta name="theme-color" content="#4f46e5">
@@ -12,16 +12,21 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-180.png">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
 <main id="view"></main>
 <nav id="nav"></nav>
 <input type="file" id="file" accept=".json" hidden>
-<script src="calc.js"></script>
-<script src="data.js"></script>
-<script src="firebase-config.js"></script>
-<script src="sync.js"></script>
-<script src="app.js"></script>
+<input type="file" id="pdf" accept="application/pdf,.pdf" hidden>
+<div id="sheet" hidden></div>
+<script src="calc.js?v=7"></script>
+<script src="data.js?v=7"></script>
+<script src="life.js?v=7"></script>
+<script src="contract.js?v=7"></script>
+<script src="pdfread.js?v=7"></script>
+<script src="firebase-config.js?v=7"></script>
+<script src="sync.js?v=7"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>

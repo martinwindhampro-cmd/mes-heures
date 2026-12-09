@@ -9,7 +9,7 @@
 
   function job(o) {
     o = o || {};
-    const out = { id: typeof o.id === 'string' && ID.test(o.id) ? o.id : newId(), mod: Number.isFinite(o.mod) ? o.mod : 0, cfg: { ...C.DEFAULTS }, days: {}, plan: {}, del: {},
+    const out = { id: typeof o.id === 'string' && ID.test(o.id) ? o.id : newId(), mod: Number.isFinite(o.mod) ? o.mod : 0, cfg: { ...C.DEFAULTS }, days: {}, plan: {}, del: {}, abs: {}, perks: [],
       rota: { on: false, n: 1, weeks: [newWeek(), newWeek(), newWeek(), newWeek()] } };
     for (const k in C.DEFAULTS) {
       const v = o.cfg && o.cfg[k], def = C.DEFAULTS[k];
@@ -25,6 +25,11 @@
         base: Number.isFinite(d.base) ? d.base : null,
         unpaid: d.unpaid === 'all' || Number.isFinite(d.unpaid) ? d.unpaid : null };
     }
+    for (const k in o.abs || {}) {
+      const a = o.abs[k];
+      if (DATE.test(k) && a && ['conge', 'maladie', 'absence'].includes(a.k)) out.abs[k] = { k: a.k, mod: Number.isFinite(a.mod) ? a.mod : 0 };
+    }
+    if (Array.isArray(o.perks)) for (const p of o.perks.slice(0, 12)) if (p && typeof p.l === 'string' && typeof p.v === 'string') out.perks.push({ l: p.l.slice(0, 40), v: p.v.slice(0, 80) });
     for (const k in o.del || {}) if (DATE.test(k) && Number.isFinite(o.del[k])) out.del[k] = o.del[k];
     for (const k in o.plan || {}) {
       const p = o.plan[k];
@@ -82,7 +87,13 @@
         const d = !q || (p && p.mod >= q.mod) ? p : q;
         if (!(date in del && del[date] >= d.mod)) days[date] = d;
       }
-      jobs.push({ id, mod: newest.mod, cfg: newest.cfg, rota: newest.rota, plan: newest.plan, del, days });
+      const abs = {};
+      for (const date of new Set([...Object.keys(x.abs), ...Object.keys((y && y.abs) || {})])) {
+        const p = x.abs[date], q = y && y.abs[date];
+        const a = !q || (p && p.mod >= q.mod) ? p : q;
+        if (!(date in del && del[date] >= a.mod)) abs[date] = a;
+      }
+      jobs.push({ id, mod: newest.mod, cfg: newest.cfg, rota: newest.rota, plan: newest.plan, perks: newest.perks, del, days, abs });
     }
     return normalize({ v: 2, current: a.current, gone, jobs });
   }

@@ -3,13 +3,14 @@
   const DEFAULTS = {
     kind: 'interim', job: '', client: '', agency: '', from: '', to: '', flex: '',
     rate: 0, ifm: 10, iccp: 10, net: 78,
-    week: 35, dayBase: 420, cut: 0, tier: 8, maj1: 25, maj2: 50
+    week: 35, dayBase: 420, cut: 0, tier: 8, maj1: 25, maj2: 50,
+    place: '', convention: '', trial: '', monthly: 0, cpRate: 0, cpOpen: 0
   };
   const KINDS = {
-    interim: { label: 'Intérim', bonus: 'Prime de fin de mission', ifm: 10, iccp: 10 },
-    cdd: { label: 'CDD', bonus: 'Prime de précarité', ifm: 10, iccp: 10 },
-    cdi: { label: 'CDI', bonus: 'Prime', ifm: 0, iccp: 0 },
-    other: { label: 'Autre', bonus: 'Prime', ifm: 0, iccp: 0 }
+    interim: { label: 'Intérim', bonus: 'Prime de fin de mission', ifm: 10, iccp: 10, cp: 0 },
+    cdd: { label: 'CDD', bonus: 'Prime de précarité', ifm: 10, iccp: 10, cp: 0 },
+    cdi: { label: 'CDI', bonus: 'Prime', ifm: 0, iccp: 0, cp: 2.5 },
+    other: { label: 'Autre', bonus: 'Prime', ifm: 0, iccp: 0, cp: 2.5 }
   };
 
   const pad = n => String(n).padStart(2, '0');

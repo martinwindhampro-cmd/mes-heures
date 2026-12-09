@@ -157,4 +157,129 @@ assert.deepStrictEqual(D.merge(gone, B).jobs.map(j => j.id), ['aaaa1111']);
 assert.strictEqual(D.fromCloud('pas du json'), null);
 assert.strictEqual(D.fromCloud(JSON.stringify({ v: 2, jobs: [{ id: '"><x', cfg: { job: 'ok' } }] })).jobs[0].id.includes('<'), false);
 
+// ----- calendrier, congés, historique, idées de congés -----
+const L = require('./life.js');
+assert.strictEqual(L.easter(2026), '2026-04-05');
+assert.strictEqual(L.easter(2027), '2027-03-28');
+const h26 = L.holidays(2026);
+assert.strictEqual(Object.keys(h26).length, 11);
+assert.strictEqual(h26['2026-04-06'], 'Lundi de Pâques');
+assert.strictEqual(h26['2026-05-14'], 'Ascension');
+assert.strictEqual(h26['2026-05-25'], 'Lundi de Pentecôte');
+assert.strictEqual(L.holiday('2026-12-25'), 'Noël');
+assert.strictEqual(L.holiday('2026-12-24'), null);
+
+const LJ = (extra) => D.normalize({ v: 2, jobs: [{ id: 'life0001', cfg: { kind: 'cdi', rate: 12, from: '2026-01-05', cpRate: 2.5, ...(extra && extra.cfg) }, days: (extra && extra.days) || {}, abs: (extra && extra.abs) || {} }] }).jobs[0];
+const job0 = LJ({ days: { '2026-12-03': dd('2026-12-03', 1, '15:00') }, abs: { '2026-12-04': { k: 'maladie', mod: 1 }, '2026-12-08': { k: 'conge', mod: 1 } } });
+assert.strictEqual(job0.abs['2026-12-04'].k, 'maladie');
+assert.strictEqual(D.normalize({ v: 2, jobs: [{ id: 'abcd1234', abs: { '2026-12-04': { k: 'pirate' }, 'x': { k: 'conge' } } }] }).jobs[0].abs['2026-12-04'], undefined);
+const plan0 = C.schedule(job0.cfg, { on: true, n: 1, weeks: [{ s: '08:00', e: '15:00', days: [true, true, true, true, true, false, false] }] }, {}, '2027-01-31');
+assert.strictEqual(L.dayKind(job0, plan0, '2026-12-03', '2026-12-09'), 'worked');
+assert.strictEqual(L.dayKind(job0, plan0, '2026-12-04', '2026-12-09'), 'maladie');
+assert.strictEqual(L.dayKind(job0, plan0, '2026-12-08', '2026-12-09'), 'conge');
+assert.strictEqual(L.dayKind(job0, plan0, '2026-12-07', '2026-12-09'), 'miss');       // prévu, passé, pas saisi
+assert.strictEqual(L.dayKind(job0, plan0, '2026-12-10', '2026-12-09'), 'plan');       // prévu, à venir
+assert.strictEqual(L.dayKind(job0, plan0, '2026-12-12', '2026-12-09'), 'rest');       // samedi
+assert.strictEqual(L.dayKind(job0, plan0, '2026-12-25', '2026-12-09'), 'holiday');
+assert.strictEqual(L.dayKind(job0, plan0, '2025-12-25', '2026-12-09'), 'none');       // avant le contrat
+const grid = L.monthGrid(job0, plan0, '2026-12', '2026-12-09');
+assert.strictEqual(grid.length % 7, 0);
+assert.strictEqual(grid[0].date, '2026-11-30');                                        // le calendrier commence un lundi
+assert.strictEqual(grid.filter(c => c.in).length, 31);
+const cnt = L.monthCounts(grid);
+assert.strictEqual(cnt.worked, 1); assert.strictEqual(cnt.maladie, 1); assert.strictEqual(cnt.conge, 1); assert.strictEqual(cnt.holiday, 1);
+// un jour férié travaillé reste un jour travaillé
+const jobH = LJ({ days: { '2026-12-25': dd('2026-12-25', 1, '15:00') } });
+assert.strictEqual(L.dayKind(jobH, {}, '2026-12-25', '2026-12-30'), 'worked');
+
+// congés acquis : 2,5 jours par mois travaillé
+const lv = L.leave(LJ({ abs: { '2026-03-02': { k: 'conge', mod: 1 }, '2026-12-30': { k: 'conge', mod: 1 } } }), '2026-12-09');
+assert.strictEqual(lv.acquired, 27.5);                                                  // 11 mois et 5 jours ≈ 11,2 mois
+assert.strictEqual(lv.taken, 1); assert.strictEqual(lv.planned, 1); assert.strictEqual(lv.left, 26.5);
+assert.strictEqual(L.leave(LJ({ cfg: { kind: 'interim', cpRate: 0, iccp: 10 } }), '2026-12-09').indemnity, true);
+assert.strictEqual(L.leave(LJ({ cfg: { cpOpen: 5 } }), '2026-01-05').acquired, 5);
+
+// historique : un mois par ligne, du plus récent au plus ancien
+const jobHist = LJ({ cfg: { kind: 'other', rate: 10, net: 80, ifm: 0, iccp: 0, week: 35 }, days: { '2026-11-02': dd('2026-11-02', 1, '15:00'), '2026-12-03': dd('2026-12-03', 1, '15:00'), '2026-12-04': dd('2026-12-04', 1, '15:00') }, abs: { '2026-11-20': { k: 'absence', mod: 1 } } });
+const hist = L.history(jobHist, {});
+assert.deepStrictEqual(hist.map(x => x.month), ['2026-12', '2026-11']);
+assert.strictEqual(hist[0].days, 2); assert.strictEqual(hist[1].absence, 1);
+assert.ok(hist[0].net > hist[1].net);
+
+// idées de congés : l'Ascension 2026 (jeudi 14 mai) donne 4 jours de repos pour 1 jour posé
+const jobIdea = LJ({ cfg: { from: '2026-01-05' } });
+const planI = C.schedule(jobIdea.cfg, { on: true, n: 1, weeks: [{ s: '08:00', e: '15:00', days: [true, true, true, true, true, false, false] }] }, {}, '2027-06-30');
+const ideas = L.ideas(jobIdea, planI, '2026-12-09', { days: 365, limit: 10 });
+assert.ok(ideas.length > 0);
+for (const i of ideas) { assert.ok(i.total / i.leave.length >= 2); assert.ok(i.from > '2026-12-09'); }
+const asc = L.ideas(jobIdea, planI, '2026-04-20', { limit: 10 }).find(i => i.holidays.includes('Ascension'));
+assert.deepStrictEqual([asc.from, asc.to, asc.leave], ['2026-05-14', '2026-05-17', ['2026-05-15']]);
+assert.strictEqual(L.ideas(jobIdea, planI, '2026-04-20', { limit: 10 }).some(i => i.leave.some(d => d === '2026-05-14')), false); // jamais un jour férié
+// pas de chevauchement entre deux idées
+const ov = L.ideas(jobIdea, planI, '2026-01-06', { limit: 10 });
+for (let i = 1; i < ov.length; i++) assert.ok(ov[i].from > ov[i - 1].to);
+// un contrat qui se termine bientôt limite les idées
+const short = LJ({ cfg: { from: '2026-04-01', to: '2026-05-10' } });
+assert.strictEqual(L.ideas(short, C.schedule(short.cfg, { on: true, n: 1, weeks: [{ s: '08:00', e: '15:00', days: [true, true, true, true, true, false, false] }] }, {}, '2026-05-10'), '2026-04-20', {}).every(i => i.to <= '2026-05-10'), true);
+// fusion : une absence notée sur un appareil est gardée
+const mAbs = D.merge(D.normalize({ v: 2, jobs: [{ id: 'life0001', abs: { '2026-12-08': { k: 'conge', mod: 5 } } }] }), D.normalize({ v: 2, jobs: [{ id: 'life0001', abs: { '2026-12-09': { k: 'maladie', mod: 6 } } }] }));
+assert.deepStrictEqual(Object.keys(mAbs.jobs[0].abs).sort(), ['2026-12-08', '2026-12-09']);
+
+// ----- lecture d'un contrat (textes inventés, dans le style de vrais contrats) -----
+const CT = require('./contract.js');
+assert.strictEqual(CT.date('03/12/2026'), '2026-12-03');
+assert.strictEqual(CT.date('1er juillet 2026'), '2026-07-01');
+assert.strictEqual(CT.date('27 juin 2022'), '2022-06-27');
+assert.strictEqual(CT.date('31/02/x'), '');
+const interimTxt = `Contrat de mission temporaire
+AGENCE DE LYON - Tel : 04.00.00.00.00
+SARL TEMPOREX LYON au capital de 60.000 € - SIRET N° 111 222 333 00023
+| BOULANGERIE DUPONT ©! DURAND Camille |
+42 RUE DES LILAS
+N° Client DUPO01
+| Lieu Mission 42 RUE DES LILAS N° Séc. Soc. 2000000000000/00
+69003 LYON Né(e) le 10/07/2000
+Qualification VENDEUR BOULANGERIE (Non cadre)
+Dates 03/12/2026 au 12/12/2026 inclus
+|Souplesse 10/12/2026 au 15/12/2026 à terme précis
+Durée hebdo 35,00 Hrs Période d'essai 2 JT
+Horaires 08h00-15h00
+Taux horaire payé (brut) 12,510 Eur/H
+IFM:10% ICCP-10%`;
+const ci = CT.parse(interimTxt).found;
+assert.deepStrictEqual([ci.kind, ci.from, ci.to, ci.flex, ci.week, ci.rate, ci.ifm, ci.iccp], ['interim', '2026-12-03', '2026-12-12', '2026-12-15', 35, 12.51, 10, 10]);
+assert.deepStrictEqual([ci.start, ci.end, ci.trial, ci.job, ci.client, ci.agency], ['08:00', '15:00', '2 JT', 'Vendeur boulangerie', 'Boulangerie Dupont', 'Temporex Lyon']);
+assert.ok(/Rue des Lilas/i.test(ci.place) && /Lyon/i.test(ci.place));
+const cddTxt = `Entre les soussignés :
+SAS LE BISTROT
+1 RUE DU PORT
+69000 LYON
+Représentée par Madame DUPONT agissant en qualité de Directrice Générale
+Ci-après dénommé « l'employeur »,
+Et: M. DURAND Camille
+au titre d'un contrat à durée déterminée, à temps complet
+FONCTION ET ATTRIBUTIONS
+Le salarié sera embauché en qualité de Commis de salle, Niveau 2 Echelon 1 de la Convention Collective Hôtels, cafés, restaurants.
+DUREE DU CONTRAT : Le présent contrat prend effet le 27 juin 2026 et prendra fin automatiquement le 28 juillet 2026.
+PERIODE D'ESSAI Elle prend effet le 27 juin 2026
+LIEU DE TRAVAIL
+Le salarié exercera ses fonctions dans les locaux de la société situés à LYON.
+HORAIRES DE TRAVAIL actuellement 39 heures hebdomadaires.
+REMUNERATION
+- un Salaire mensuel fixé à 1996.96 euros bruts pour 169h
+Caisse de Prévoyance (et mutuelle) :
+SWISS LIFE PREVOYANCE rue Belgrand 92300 LEVALLOIS
+Les salariés bénéficient de titres-restaurant pris en charge à 50 %.`;
+const cc = CT.parse(cddTxt);
+assert.deepStrictEqual([cc.found.kind, cc.found.from, cc.found.to, cc.found.week, cc.found.monthly, cc.found.rate], ['cdd', '2026-06-27', '2026-07-28', 39, 1996.96, 11.82]);
+assert.deepStrictEqual([cc.found.job, cc.found.client, cc.found.place, cc.found.convention], ['Commis de salle', 'SAS Le Bistrot', 'Lyon', 'Hôtels, cafés, restaurants']);
+assert.ok(cc.perks.some(p => p.l === 'Prévoyance / mutuelle' && /Swiss Life/.test(p.v)));
+assert.ok(cc.perks.some(p => p.l === 'Titres-restaurant'));
+const cdi = CT.parse('CONTRAT A DUREE INDETERMINEE\nà compter du 01/09/2026\nSalaire brut mensuel : 2 150,00 euros pour 151,67 heures\nDurée hebdo 35').found;
+assert.deepStrictEqual([cdi.kind, cdi.from, cdi.to, cdi.monthly, cdi.rate], ['cdi', '2026-09-01', undefined, 2150, 14.18]);
+const bad = CT.parse('39 heures hebdomadaires '+String.fromCharCode(10)+'un Salaire mensuel fixé à 1996.96 euros bruts pour 469h').found;   // « 169h » mal lu
+assert.strictEqual(bad.rate, 11.82);
+assert.deepStrictEqual(CT.parse('Bonjour, voici une recette de tarte.').found, {});
+assert.deepStrictEqual(CT.parse('').perks, []);
+
 console.log('TOUT EST OK');
