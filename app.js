@@ -19,8 +19,12 @@ function load() {
   try { return D.normalize(JSON.parse(localStorage.getItem(KEY))); }
   catch { return D.normalize(null); }
 }
-function save() { localStorage.setItem(KEY, JSON.stringify(DB)); }
-function useJob(id) { DB.current = id; J = DB.jobs.find(j => j.id === id) || null; save(); }
+function saveLocal() { localStorage.setItem(KEY, JSON.stringify(DB)); }
+/* Enregistre sur l'appareil, puis dans le compte si on est connecté. */
+function save() { saveLocal(); Sync.changed(); }
+/* Une modification du contrat (réglages, planning, horaires habituels) : sa date sert à la fusion. */
+function edit() { J.mod = Date.now(); save(); }
+function useJob(id) { DB.current = id; J = DB.jobs.find(j => j.id === id) || null; saveLocal(); }
 
 /* ---------- Outils ---------- */
 const today = () => C.iso(new Date());
@@ -234,6 +238,17 @@ function vRota() {
   }
   return html;
 }
+const SYNC_TXT = { syncing: 'Synchronisation…', idle: 'À jour', wait: 'En attente de connexion, rien n’est perdu', loading: 'Chargement…' };
+function vAccount() {
+  const st = Sync.status(), u = Sync.user();
+  if (st === 'off') return `<div class="card"><h2>Compte</h2><p class="mut">Connexion indisponible pour l’instant (hors ligne ?). L’appli fonctionne normalement sur cet appareil.</p></div>`;
+  if (!u) return `<div class="card"><h2>Compte</h2><p class="mut" style="margin-bottom:10px">Connectez-vous avec Google pour retrouver vos heures sur tous vos appareils. Facultatif : une fois connecté, vos données sont stockées chez Google (Firebase), liées à votre compte, et vous seul y avez accès.</p>
+    <div id="gbtn" style="min-height:44px"></div>${acctErr ? `<p class="mut" style="margin-top:8px">Connexion impossible (${esc(acctErr)}).</p>` : ''}</div>`;
+  return `<div class="card"><h2>Compte</h2><p style="margin-bottom:4px"><b>${esc(u.displayName || 'Connecté')}</b></p><p class="mut">${esc(u.email || '')}</p>
+    <p class="mut" style="margin-top:8px">${SYNC_TXT[st] || ''}</p>
+    <div class="row"><button data-a="signout">Se déconnecter</button></div>
+    <button class="link" data-a="delacct">Supprimer mon compte et mes données en ligne</button></div>`;
+}
 function vProf() {
   const c = J.cfg;
   const jobs = DB.jobs.map(j => `<button data-a="job" data-v="${j.id}" class="${j === J ? 'on' : ''}"><span>${esc(jobName(j))}<small>${esc(jobSub(j))}</small></span><span>${j === J ? '✓' : ''}</span></button>`).join('');
@@ -252,6 +267,7 @@ function vProf() {
       <p class="mut" style="margin-top:8px">Salaire mensuel : divisez le brut par le nombre d’heures du mois (151,67 pour 35 h). Net : environ 78 % du brut pour un non-cadre, 75 % pour un cadre.</p>
       <h2 style="margin-top:18px">Majoration des heures sup</h2>
       <div class="row" style="margin-top:0">${field('maj1', 'Premières heures +%')}${field('tier', 'Nombre d’heures')}${field('maj2', 'Ensuite +%')}</div></div>
+    ${vAccount()}
     <div class="card"><h2>Sauvegarde</h2><p class="mut" style="margin-bottom:10px">Vos données restent sur cet appareil. Sauvegardez-les de temps en temps, ou pour changer de téléphone.</p>
       <div class="row" style="margin-top:0"><button data-a="export">Sauvegarder</button><button data-a="import">Restaurer</button></div></div>
     <button class="link" data-a="deljob">Supprimer ce contrat</button>`;
@@ -283,7 +299,13 @@ function download(name, text, type) {
 /* Redessine sans faire remonter la page. */
 function redraw() { const y = scrollY; render(); scrollTo(0, y); }
 function goto(t) { if (t === 'now') open(today()); else { tab = t; render(); } scrollTo(0, 0); }
+let acctErr = '';
 const A = {
+  signout: async () => { if (await Sync.flush() || confirm('Des modifications ne sont pas encore envoyées. Se déconnecter quand même ? Elles restent sur cet appareil.')) Sync.signOut(); },
+  delacct: async () => {
+    if (!confirm('Supprimer votre compte et toutes vos données en ligne ? Les données de cet appareil sont conservées. Action définitive.')) return;
+    try { await Sync.remove(); } catch { alert('Suppression impossible pour le moment. Déconnectez-vous, reconnectez-vous puis réessayez.'); }
+  },
   tab: el => goto(el.dataset.t),
   pick: el => { const from = tab; open(el.dataset.d); if (from !== 'now') scrollTo(0, 0); },
   week: el => open(C.addDays(sel, +el.dataset.n)),
@@ -311,16 +333,16 @@ const A = {
     touched();
   },
   mode: el => { mode = el.dataset.v; touched(); },
-  del() { if (confirm('Supprimer cette journée ?')) { delete J.days[sel]; save(); open(sel); } },
-  saveday() { const d = draft(); if (!d) return; J.days[sel] = d; save(); dirty = false; redraw(); },
-  usual: el => { delete J.plan[el.dataset.d]; save(); redraw(); },
-  same: el => { J.rota.on = el.dataset.v === '1'; save(); redraw(); },
-  count: el => { J.rota.n = +el.dataset.v; save(); redraw(); },
-  day: el => { const w = J.rota.weeks[+el.dataset.w], j = +el.dataset.v; w.days[j] = !w.days[j]; save(); redraw(); },
+  del() { if (confirm('Supprimer cette journée ?')) { J.del[sel] = Date.now(); delete J.days[sel]; edit(); open(sel); } },
+  saveday() { const d = draft(); if (!d) return; d.mod = Date.now(); J.days[sel] = d; edit(); dirty = false; redraw(); },
+  usual: el => { delete J.plan[el.dataset.d]; edit(); redraw(); },
+  same: el => { J.rota.on = el.dataset.v === '1'; edit(); redraw(); },
+  count: el => { J.rota.n = +el.dataset.v; edit(); redraw(); },
+  day: el => { const w = J.rota.weeks[+el.dataset.w], j = +el.dataset.v; w.days[j] = !w.days[j]; edit(); redraw(); },
   kind(el) {
     const k = el.dataset.v;
     if (k === J.cfg.kind) return;
-    Object.assign(J.cfg, { kind: k, ifm: C.KINDS[k].ifm, iccp: C.KINDS[k].iccp }); save(); redraw();
+    Object.assign(J.cfg, { kind: k, ifm: C.KINDS[k].ifm, iccp: C.KINDS[k].iccp }); edit(); redraw();
   },
   job: el => { useJob(el.dataset.v); month = today().slice(0, 7); psel = sel = today(); redraw(); },
   newjob: () => { N = blank(); render(); scrollTo(0, 0); },
@@ -332,12 +354,12 @@ const A = {
     if (error) { $('#n-err').innerHTML = `<div class="alert">${error}</div>`; return; }
     const j = D.newJob({ kind: N.kind, job: N.job.trim(), client: N.client.trim(), rate, week, from: N.from, to: N.to,
       ifm: C.KINDS[N.kind].ifm, iccp: C.KINDS[N.kind].iccp, dayBase: Math.round(week / 5 * 60) });
-    DB.jobs.push(j); useJob(j.id); N = null;
+    j.mod = Date.now(); DB.jobs.push(j); useJob(j.id); save(); N = null;
     month = today().slice(0, 7); psel = today(); open(today()); scrollTo(0, 0);
   },
   deljob() {
     if (!confirm(`Supprimer « ${jobName(J)} » et toutes ses journées ? C’est définitif.`)) return;
-    DB.jobs = DB.jobs.filter(j => j !== J); useJob(DB.jobs[0] ? DB.jobs[0].id : '');
+    DB.gone[J.id] = Date.now(); DB.jobs = DB.jobs.filter(j => j !== J); useJob(DB.jobs[0] ? DB.jobs[0].id : ''); save();
     if (J) redraw(); else { N = blank(); render(); }
   },
   csv() {
@@ -367,14 +389,14 @@ document.addEventListener('change', async e => {
     for (const f of ['s', 'e']) q(f).disabled = q('off').checked;
     const usual = row.querySelector('[data-a="usual"]');
     if (usual) usual.hidden = !J.plan[date];
-    save(); $('#forecast').innerHTML = planForecast();
+    edit(); $('#forecast').innerHTML = planForecast();
   } else if (el.dataset.rota) {
     const i = +el.dataset.rota, w = J.rota.weeks[i];
-    w[el.dataset.f] = el.value; save(); $('#wh-' + i).textContent = dur(weekHours(w));
+    w[el.dataset.f] = el.value; edit(); $('#wh-' + i).textContent = dur(weekHours(w));
   } else if (el.dataset.cfg) {
     const k = el.dataset.cfg;
     const v = k === 'dayBase' ? (el.value ? minutes(el.value) : NaN) : el.type === 'number' ? parseFloat(el.value) : el.value;
-    if (typeof v === 'number' ? v >= 0 : el.type !== 'time') { J.cfg[k] = v; save(); }
+    if (typeof v === 'number' ? v >= 0 : el.type !== 'time') { J.cfg[k] = v; edit(); }
     /* Les dates changent le calendrier des semaines types : on le réaffiche. */
     if (el.type === 'date') redraw();
   } else if (el.id === 'file' && el.files[0]) {
@@ -394,7 +416,24 @@ function render() {
   $('#nav').hidden = !!N;
   $('#nav').innerHTML = Object.entries(VIEWS).map(([k, v]) => `<button data-a="tab" data-t="${k}" class="${k === tab ? 'on' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg>${v[0]}</button>`).join('');
   if (!N) preview();
+  if (tab === 'prof' && !N) Sync.button($('#gbtn'));
 }
 open(today());
-if (J) save();
+if (J) saveLocal();
+Sync.init({
+  gsi: () => { if (tab === 'prof' && !N) Sync.button($('#gbtn')); },
+  error: e => { acctErr = e; redraw(); },
+  status: () => { if (tab === 'prof' && !N && !(document.activeElement && document.activeElement.matches('input'))) redraw(); },
+  user: () => { if (tab === 'prof' && !N) redraw(); },
+  snapshot: () => D.normalize(DB),
+  remote(r) {
+    const merged = r ? D.merge(D.normalize(DB), r) : D.normalize(DB);
+    if (D.stable(D.sync(merged)) !== D.stable(D.sync(DB))) {
+      DB = { ...merged, current: merged.jobs.some(j => j.id === DB.current) ? DB.current : merged.current };
+      J = DB.jobs.find(j => j.id === DB.current) || null; saveLocal();
+      if (!N && !(document.activeElement && document.activeElement.matches('input'))) redraw();
+    }
+    return merged;
+  }
+});
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js');

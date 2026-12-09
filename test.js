@@ -111,7 +111,7 @@ const fp = { '2026-11-30': { s: '08:00', e: '16:00' }, '2026-12-01': { s: '08:00
 assert.strictEqual(C.forecast(fp, cfg, x => x.startsWith('2026-12')).minutes, 480);
 
 // ----- données : plusieurs contrats, reprise de l'ancien format -----
-assert.deepStrictEqual(D.normalize(null), { v: 2, current: '', jobs: [] });
+assert.deepStrictEqual(D.normalize(null), { v: 2, current: '', gone: {}, jobs: [] });
 const old = { cfg: { rate: 12.51, job: 'Vendeur', client: 'Magasin', from: '2026-12-03', to: '2026-12-12' }, days: { '2026-12-03': day('2026-12-03', '08:00', '14:45', { base: 360, unpaid: 'all' }) }, plan: { '2026-12-04': { s: '08:00', e: '14:00' } } };
 const st = D.normalize(old);
 assert.strictEqual(st.jobs.length, 1);
@@ -126,5 +126,35 @@ assert.notStrictEqual(two.id, st.jobs[0].id);
 assert.strictEqual(two.cfg.to, '');
 assert.strictEqual(D.normalize({ v: 2, current: 'absent', jobs: [two] }).current, two.id);
 assert.strictEqual(D.normalize({ v: 2, jobs: [{ ...two, id: '"><x' }] }).jobs[0].id.includes('<'), false);
+
+// ----- fusion entre appareils : rien ne se perd -----
+const mk = (id, extra) => ({ id, cfg: { rate: 12 }, days: {}, plan: {}, mod: 0, ...extra });
+const dd = (date, mod, hours) => ({ date, s: at(date, '08:00'), e: at(date, hours), base: 420, mod, unpaid: 'all' });
+const A = D.normalize({ v: 2, current: 'aaaa1111', gone: {}, jobs: [mk('aaaa1111', { days: { '2026-12-03': dd('2026-12-03', 100, '15:00'), '2026-12-04': dd('2026-12-04', 100, '15:00') } })] });
+const B = D.normalize({ v: 2, current: 'bbbb2222', gone: {}, jobs: [mk('aaaa1111', { days: { '2026-12-03': dd('2026-12-03', 200, '16:00'), '2026-12-05': dd('2026-12-05', 150, '15:00') } }), mk('cccc3333')] });
+const M = D.merge(A, B);
+assert.strictEqual(M.current, 'aaaa1111');                                   // le contrat affiché reste celui de l'appareil
+assert.deepStrictEqual(M.jobs.map(j => j.id).sort(), ['aaaa1111', 'cccc3333']);
+const mj = M.jobs.find(j => j.id === 'aaaa1111');
+assert.deepStrictEqual(Object.keys(mj.days).sort(), ['2026-12-03', '2026-12-04', '2026-12-05']); // les journées des deux côtés
+assert.strictEqual(mj.days['2026-12-03'].e, at('2026-12-03', '16:00'));      // la plus récente gagne
+assert.strictEqual(D.stable(D.merge(A, B).jobs), D.stable(D.merge(B, A).jobs)); // même résultat dans les deux sens
+assert.strictEqual(D.stable(D.merge(M, B).jobs), D.stable(M.jobs));          // fusionner deux fois ne change rien
+// suppression d'une journée : elle ne revient pas, sauf si elle est ressaisie après
+const del = D.normalize({ v: 2, jobs: [mk('aaaa1111', { del: { '2026-12-04': 300 } })] });
+assert.strictEqual(D.merge(A, del).jobs[0].days['2026-12-04'], undefined);
+const redo = D.normalize({ v: 2, jobs: [mk('aaaa1111', { days: { '2026-12-04': dd('2026-12-04', 400, '15:00') } })] });
+assert.ok(D.merge(redo, del).jobs[0].days['2026-12-04']);
+// réglages, planning : la version la plus récente du contrat gagne en entier
+const c1 = D.normalize({ v: 2, jobs: [mk('aaaa1111', { cfg: { rate: 12 }, mod: 10 })] }), c2 = D.normalize({ v: 2, jobs: [mk('aaaa1111', { cfg: { rate: 14 }, mod: 20 })] });
+assert.strictEqual(D.merge(c1, c2).jobs[0].cfg.rate, 14);
+assert.strictEqual(D.merge(c2, c1).jobs[0].cfg.rate, 14);
+// contrat supprimé : il ne revient pas
+const gone = D.normalize({ v: 2, gone: { cccc3333: 500 }, jobs: [mk('aaaa1111')] });
+assert.deepStrictEqual(D.merge(B, gone).jobs.map(j => j.id), ['aaaa1111']);
+assert.deepStrictEqual(D.merge(gone, B).jobs.map(j => j.id), ['aaaa1111']);
+// ce qui vient du réseau est nettoyé comme le reste
+assert.strictEqual(D.fromCloud('pas du json'), null);
+assert.strictEqual(D.fromCloud(JSON.stringify({ v: 2, jobs: [{ id: '"><x', cfg: { job: 'ok' } }] })).jobs[0].id.includes('<'), false);
 
 console.log('TOUT EST OK');
