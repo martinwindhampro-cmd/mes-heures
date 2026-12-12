@@ -80,7 +80,7 @@ function forecastCard(keep, title, around) {
 let tab = 'home', sel = today(), psel = today(), period = 'month', month = today().slice(0, 7);
 const sub = { now: 'day', leave: 'mine', sum: 'month', prof: 'contract' };
 let sheet = null, imp = null;
-let mode = 'unpaid', part = 0, dirty = false;
+let mode = 'paid', part = 0, dirty = false, extraDay = null;
 const cutOf = date => J.days[date] ? J.days[date].cut : J.cfg.cut;
 
 /* Les valeurs proposées pour une date : enregistrée, sinon planning, sinon base du profil. */
@@ -95,7 +95,7 @@ function open(date) {
   sel = date; tab = 'now'; sub.now = 'day'; sheet = null; dirty = false;
   if (J) {
     const d = J.days[date], x = d && C.split(d, sched(), J.cfg);
-    mode = !x || !x.extra || x.unpaid === x.extra ? 'unpaid' : x.unpaid === 0 ? 'paid' : 'part';
+    mode = !x || !x.extra || x.unpaid === 0 ? 'paid' : x.unpaid === x.extra ? 'unpaid' : 'part';
     part = mode === 'part' ? x.extra - x.unpaid : STEP;
   }
   render();
@@ -115,29 +115,72 @@ function strip() {
 const stepper = (id, minus, plus, middle) => `<div class="stepper"><button data-a="step" data-f="${id}" data-n="-${STEP}" aria-label="${minus}">−</button>${middle}<button data-a="step" data-f="${id}" data-n="${STEP}" aria-label="${plus}">+</button></div>`;
 const subnav = (key, options) => `<div class="subnav">${seg('sub', options, sub[key], `data-t="${key}"`)}</div>`;
 const jobChip = () => `<button class="job" data-a="tab" data-t="prof"><i></i><span>${esc(jobName(J))}${J.cfg.client ? ' · ' + esc(J.cfg.client) : ''}</span></button>`;
+const nowNav = () => subnav('now', [['day', 'Jour'], ['week', 'Semaine'], ['list', 'Mes jours']]);
 function vNowDay() {
-  const d = J.days[sel], p = sched()[sel], v = proposed(sel);
-  const planned = !p ? 'Pas de planning ce jour' : p.off ? 'Repos prévu' : `Prévu ${p.s} – ${p.e}`;
+  const d = J.days[sel], p = sched()[sel], v = proposed(sel), a = J.abs[sel], hol = L.holiday(sel);
+  const planned = [hol && esc(hol), !p ? 'Pas de planning ce jour' : p.off ? 'Repos prévu' : `Prévu ${p.s} – ${p.e}`].filter(Boolean).join(' · ');
   const time = (id, label, value) => `<div class="field"><span>${label}</span>${stepper(id, `${label} 15 minutes plus tôt`, `${label} 15 minutes plus tard`, `<input id="${id}" type="time" value="${value}" aria-label="${label}">`)}</div>`;
-  return `${subnav('now', [['day', 'Saisir'], ['list', 'Mes jours']])}${jobChip()}<h1>${dlabel(sel, { weekday: 'long', day: 'numeric', month: 'long' })}</h1><p class="mut">${planned}</p>
-    ${J.cfg.rate ? '' : '<div class="alert">Indiquez votre taux horaire dans le Profil.</div>'}
-    ${strip()}
+  const head = `${nowNav()}${jobChip()}<h1>${dlabel(sel, { weekday: 'long', day: 'numeric', month: 'long' })}</h1><p class="mut">${planned}</p>
+    ${J.cfg.rate ? '' : '<div class="alert">Indiquez votre taux horaire dans le Profil, ou ajoutez votre contrat.</div>'}
+    ${strip()}`;
+  /* Jour de repos : rien n'est rempli d'avance, pour ne pas noter des heures par erreur. */
+  if (!d && p && p.off && extraDay !== sel) return `${head}<div class="card"><p style="margin-bottom:10px">${a ? `Noté ce jour : <b>${esc(L.ABS[a.k])}</b>.` : 'Rien à saisir : c’est un repos.'}</p><button style="width:100%" data-a="workrest">J’ai travaillé ce jour</button></div>`;
+  return `${head}
     <div class="card" id="form">
+      ${a ? `<div class="alert" style="margin-top:0">Noté ce jour : ${esc(L.ABS[a.k])}. Enregistrer des heures le remplacera.</div>` : ''}
       ${time('f-s', 'Arrivée', v.s)}
       ${time('f-e', 'Départ', v.e)}
       <div class="chips"><button data-a="asplanned">Comme prévu</button>${[15, 30, 45, 60].map(n => `<button data-a="more" data-n="${n}">+${n === 60 ? '1 h' : n + ' min'}</button>`).join('')}</div>
-      <div class="field compact"><span>Base du jour</span>${stepper('f-b', 'Diminuer la base', 'Augmenter la base', '<output id="b-view"></output>')}<input id="f-b" type="hidden" value="${v.base}"></div>
       <div class="result" id="result"></div>
-      <div id="extra"><p class="question">Ces heures sup sont-elles payées ?</p>
-        <div id="modes">${seg('mode', [['unpaid', 'Non payées'], ['paid', 'Payées'], ['part', 'Une partie']], mode)}</div>
-        <div class="field compact" id="part"><span>Dont payées</span>${stepper('f-part', 'Moins de minutes payées', 'Plus de minutes payées', '<output id="part-view"></output>')}</div></div>
       <button class="main big" data-a="saveday" id="save"></button>
+      <details class="more" ${mode === 'paid' ? '' : 'open'}><summary>Options : base du jour, heures sup non payées</summary>
+        <div class="field compact"><span>Base du jour</span>${stepper('f-b', 'Diminuer la base', 'Augmenter la base', '<output id="b-view"></output>')}<input id="f-b" type="hidden" value="${v.base}"></div>
+        <div id="extra"><p class="question">Ces heures sup sont-elles payées ?</p>
+          <div id="modes">${seg('mode', [['paid', 'Payées'], ['unpaid', 'Non payées'], ['part', 'Une partie']], mode)}</div>
+          <div class="field compact" id="part"><span>Dont payées</span>${stepper('f-part', 'Moins de minutes payées', 'Plus de minutes payées', '<output id="part-view"></output>')}</div></div></details>
       ${d ? '<button class="link" data-a="del">Supprimer cette journée</button>' : ''}
     </div>
     <div class="card"><h2 id="t-day"></h2><div id="live-day"></div></div>
     <div class="card"><h2 id="t-week"></h2><div id="live-week"></div></div>`;
 }
-const vNow = () => sub.now === 'list' ? subnav('now', [['day', 'Saisir'], ['list', 'Mes jours']]) + vDays() : vNowDay();
+
+/* La semaine d'un coup : tout est pré-rempli d'après le planning, il reste à confirmer. */
+const DAY_KINDS = [['w', 'Travaillé'], ['r', 'Repos'], ['conge', 'Congé payé'], ['maladie', 'Maladie'], ['absence', 'Absence'], ['recup', 'Récupération']];
+function vWeek() {
+  const start = C.monday(sel), plan = sched(), t = today();
+  let editable = 0, pending = 0;
+  const lines = LETTERS.map((_, i) => {
+    const date = C.addDays(start, i), d = J.days[date], p = plan[date], a = J.abs[date], hol = L.holiday(date);
+    const planned = p && !p.off && !hol;
+    const title = `<b>${dlabel(date, { weekday: 'long', day: 'numeric' })}</b>`;
+    const closed = !d && !a && (date > t ? (planned ? `à venir · prévu ${p.s} – ${p.e}` : 'à venir') : !L.inContract(J.cfg, date) ? 'hors contrat' : '');
+    if (closed) return `<div class="wday"><div class="head">${title}<span class="mut">${closed}</span></div></div>`;
+    const k = d ? 'w' : a ? a.k : planned ? 'w' : 'r';
+    const s = d ? clockOf(d.s) : planned ? p.s : '', e = d ? clockOf(d.e) : planned ? p.e : '';
+    const done = d || a || k === 'r';
+    editable++; if (!done) pending++;
+    return `<div class="wday" data-wd="${date}"><div class="head"><div>${title}<div class="mut">${done ? (d || a ? '✓ confirmé' : hol ? esc(hol) : 'repos') : 'pré-rempli'}</div></div>
+      <select aria-label="${dlabel(date)}">${DAY_KINDS.map(([v, label]) => `<option value="${v}" ${v === k ? 'selected' : ''}>${label}</option>`).join('')}</select></div>
+      <div class="row times" ${k === 'w' ? '' : 'hidden'}><label>Arrivée<input type="time" data-f="s" value="${s}"></label><label>Départ<input type="time" data-f="e" value="${e}"></label></div></div>`;
+  }).join('');
+  return `${nowNav()}${jobChip()}<h1>Ma semaine</h1>${weekNav('wk', start)}
+    <div class="card" id="wform">${lines}<div class="result" id="wtotal" ${editable ? '' : 'hidden'}></div>
+      <button class="main big" data-a="saveweek" id="wsave" ${pending ? '' : 'disabled'}>${!editable ? 'Rien à confirmer' : pending ? 'Confirmer ma semaine' : 'Semaine confirmée ✓'}</button></div>`;
+}
+function weekTotal(changed) {
+  if (!$('#wform')) return;
+  let total = 0;
+  for (const line of document.querySelectorAll('#wform [data-wd]')) {
+    const q = f => line.querySelector(`[data-f="${f}"]`).value;
+    if (line.querySelector('select').value === 'w' && q('s') && q('e')) total += C.worked(C.manual(line.dataset.wd, q('s'), q('e'), J.days[line.dataset.wd] ? J.days[line.dataset.wd].cut : J.cfg.cut));
+  }
+  const over = total - J.cfg.week * 60;
+  $('#wtotal').className = 'result' + (over > 0 ? ' hot' : '');
+  $('#wtotal').innerHTML = `<span class="mut">Total ${dur(total)} · contrat ${dur(J.cfg.week * 60)}</span><b>${over > 0 ? dur(over) + ' en plus' : over < 0 ? dur(-over) + ' en moins' : 'Pile le contrat'}</b>`;
+  if (changed) { $('#wsave').disabled = false; $('#wsave').textContent = 'Confirmer ma semaine'; }
+}
+
+const vNow = () => sub.now === 'list' ? nowNav() + vDays() : sub.now === 'week' ? vWeek() : vNowDay();
 /* La journée telle qu'elle est affichée, ou null si incomplète. */
 function draft() {
   const s = $('#f-s').value, e = $('#f-e').value;
@@ -167,7 +210,7 @@ function preview() {
   $('#part-view').textContent = dur(part);
   for (const b of $('#modes').firstElementChild.children) b.classList.toggle('on', b.dataset.v === mode);
   const saved = J.days[sel] && !dirty;
-  $('#save').textContent = saved ? 'Journée enregistrée ✓' : J.days[sel] ? 'Enregistrer la modification' : 'Enregistrer ma journée';
+  $('#save').textContent = saved ? 'Journée enregistrée ✓' : J.days[sel] ? 'Enregistrer la modification' : 'Confirmer ma journée';
   $('#save').disabled = !d || !!saved;
   $('#t-day').textContent = saved ? 'Cette journée' : 'Cette journée (pas encore enregistrée)';
   $('#t-week').textContent = saved || !d ? 'La semaine' : 'La semaine, avec cette journée';
@@ -329,7 +372,7 @@ function vTodo() {
     const shown = miss.slice(-7).map(d => esc(dlabel(d, { weekday: 'short', day: 'numeric' }))).join(', ') + (miss.length > 7 ? ` et ${miss.length - 7} autres` : '');
     html += `<div class="card todo"><h2>${e === 'week' ? 'Ma semaine à valider' : 'À valider'}</h2><p class="mut" style="margin-bottom:10px">${miss.length} jour${miss.length > 1 ? 's' : ''} prévu${miss.length > 1 ? 's' : ''} sans saisie : ${shown}.</p>
       <button class="main big" style="margin-top:0" data-a="fillmiss">Tout valider comme prévu</button>
-      <p class="mut" style="margin-top:8px">Un jour a changé ? Validez, puis touchez-le dans le calendrier pour le corriger ou noter une absence.</p></div>`;
+      <button class="link" data-a="goweek">Vérifier la semaine jour par jour</button></div>`;
   }
   return html;
 }
@@ -516,17 +559,19 @@ let docErr = '';
 const sizeOf = n => n > 1e6 ? fr(Math.round(n / 1e5) / 10) + ' Mo' : Math.max(1, Math.round(n / 1024)) + ' Ko';
 /* La fiche de paie lue, à confirmer d'un seul bouton. */
 function vSlipCard() {
-  const f = dimp.found, j = D.slipJob(DB.jobs, f, DB.current);
-  const empty = !f.h && !f.brut && !f.net;
-  const inp = (id, label, v) => `<label>${label}<input id="${id}" type="number" step="any" min="0" inputmode="decimal" value="${v === undefined ? '' : v}"></label>`;
-  const info = [f.client && ['Employeur', esc(f.client)], f.rate && ['Taux horaire brut', `${fr(f.rate)} €`], f.week && ['Heures par semaine', `${fr(f.week)} h`],
-    f.hs !== undefined && ['Heures sup payées', dur(f.hs * 60)], f.cpLeft !== undefined && ['Congés : acquis / pris / solde', `${fr(f.cpAcq)} / ${fr(f.cpTaken)} / ${fr(f.cpLeft)}`]].filter(Boolean);
+  const f = dimp.found;
+  f.month ||= today().slice(0, 7);
+  const j = D.slipJob(DB.jobs, f, DB.current), empty = !f.h && !f.brut && !f.net;
+  const inp = (k, label) => impField('dimp', k, label, 'number', f[k]);
+  const info = [f.client && ['Employeur', esc(f.client)], f.week && ['Heures par semaine', `${fr(f.week)} h`],
+    f.cpLeft !== undefined && ['Congés : acquis / pris / solde', `${fr(f.cpAcq)} / ${fr(f.cpTaken)} / ${fr(f.cpLeft)}`]].filter(Boolean);
   const where = j ? `Elle ira dans « ${esc(jobName(j))}${j.cfg.client ? ' · ' + esc(j.cfg.client) : ''} » et mettra à jour son taux et son net.` : 'Aucun de vos contrats ne correspond à cette fiche : l’appli en crée un d’après elle.';
-  return `<div class="card"><h2>Fiche de paie lue</h2><p class="mut" style="margin-bottom:10px">${empty ? 'Je n’ai rien pu lire : remplissez à la main.' : where}${dimp.ocr && !empty ? ' Document scanné : vérifiez bien.' : ''}</p>
-    <div class="row" style="margin-top:0"><label>Mois<input id="d-month" type="month" value="${esc(f.month || today().slice(0, 7))}"></label></div>
-    <div class="row">${inp('d-h', 'Heures payées', f.h)}${inp('d-brut', 'Brut €', f.brut)}${inp('d-net', 'Net payé €', f.net)}</div>
+  return `<div class="card"><h2>Vérifiez et confirmez</h2><p class="mut" style="margin-bottom:10px">${empty ? 'Je n’ai rien pu lire : remplissez à la main.' : 'Fiche de paie lue. ' + where}${dimp.ocr && !empty ? ' Document scanné : relisez bien.' : ''}</p>
+    <div class="row" style="margin-top:0">${impField('dimp', 'month', 'Mois', 'month', f.month)}${inp('h', 'Heures payées')}</div>
+    <div class="row">${inp('brut', 'Brut €')}${inp('net', 'Net payé €')}</div>
+    <div class="row">${inp('rate', 'Taux brut €/h')}${inp('hs', 'Heures sup payées')}</div>
     ${info.length ? `<table style="margin-top:12px">${info.map(([a, b]) => `<tr><td>${a}</td><td><b>${b}</b></td></tr>`).join('')}</table>` : ''}
-    <button class="main big" data-a="savedoc">Enregistrer et comparer</button><button class="link" style="color:var(--mut)" data-a="dropdoc">Annuler</button></div>`;
+    <button class="main big" data-a="savedoc">Confirmer et comparer</button><button class="link" style="color:var(--mut)" data-a="dropdoc">Annuler</button></div>`;
 }
 /* Un contrat créé d'après une fiche de paie, quand aucun ne lui correspond. */
 function jobFromSlip(f, m) {
@@ -685,21 +730,32 @@ function sameJob(f) {
   const overlaps = c => (!f.from || !c.to || f.from <= c.to) && (!f.to || !c.from || f.to >= c.from);
   return DB.jobs.find(j => (f.client && n(j.cfg.client) && n(j.cfg.client) === n(f.client) && overlaps(j.cfg)) || (f.from && j.cfg.from === f.from && (!f.to || j.cfg.to === f.to))) || null;
 }
+const WORKDAYS = [true, true, true, true, true, false, false];
+const impField = (attr, k, label, type, v) => `<label>${label}<input data-${attr}="${k}" type="${type}" ${type === 'number' ? 'step="any" min="0" inputmode="decimal"' : ''} value="${esc(v ?? '')}"></label>`;
 function vImport() {
   if (dimp) return vSlipCard();
-  if (!imp) return `<div class="card"><h2>Ajouter un contrat ou une fiche de paie</h2><p class="mut" style="margin-bottom:10px">PDF ou photo : l’appli reconnaît le document et règle le reste toute seule. La lecture se fait sur votre appareil, le fichier n’est envoyé nulle part.</p>
+  if (!imp) return `<div class="card"><h2>Ajouter un contrat ou une fiche de paie</h2><p class="mut" style="margin-bottom:10px">PDF ou photo : l’appli reconnaît le document et remplit tout. Vous n’avez plus qu’à confirmer. La lecture se fait sur votre appareil, le fichier n’est envoyé nulle part.</p>
     <button class="main big" style="margin-top:0" data-a="pickpdf">Choisir un fichier</button></div>`;
   if (imp.busy) return `<div class="card"><h2>Lecture en cours…</h2><p class="mut">${esc(imp.msg)}</p><div class="bar" style="margin-top:12px"><i style="width:${Math.round(imp.pct * 100)}%"></i></div><p class="mut" style="margin-top:8px">Un scan peut prendre une minute la première fois.</p></div>`;
   if (imp.err) return `<div class="card"><h2>Lecture impossible</h2><p class="mut">${esc(imp.err)}</p><button data-a="dropimp" style="width:100%;margin-top:12px">Fermer</button></div>`;
-  const f = imp.found, rows = Object.keys(FOUND_LABELS).filter(k => k in f).map(k => `<tr><td>${FOUND_LABELS[k]}</td><td>${esc(foundValue(k, f[k]))}</td></tr>`).join('');
+  const f = imp.found, days = f.days || WORKDAYS, inp = (k, label, type) => impField('imp', k, label, type, f[k]);
+  const shown = ['kind', 'job', 'client', 'rate', 'week', 'from', 'to'];
+  const rows = Object.keys(FOUND_LABELS).filter(k => k in f && !shown.includes(k)).map(k => `<tr><td>${FOUND_LABELS[k]}</td><td>${esc(foundValue(k, f[k]))}</td></tr>`).join('');
   const same = sameJob(f), perks = imp.perks.map(p => `<tr><td>${esc(p.l)}</td><td>${esc(p.v)}</td></tr>`).join('');
-  const hours = f.start && f.end ? `<tr><td>Horaires</td><td>${f.start} – ${f.end}</td></tr>` : '';
+  const missing = [!f.rate && 'le taux horaire', !f.week && 'les heures par semaine', !(f.start && f.end) && 'vos horaires habituels', !f.from && 'la date de début'].filter(Boolean);
   const lead = same
-    ? `<button class="main big" style="margin-top:12px" data-a="applypdf" data-t="${same.id}">Mettre à jour « ${esc(jobName(same))} »</button><button class="big" style="margin-top:8px" data-a="applypdf" data-t="new">Créer un nouveau contrat</button>`
-    : `<button class="main big" style="margin-top:12px" data-a="applypdf" data-t="new">Créer ce contrat</button>${J ? `<button class="big" style="margin-top:8px" data-a="applypdf" data-t="${J.id}">Mettre à jour « ${esc(jobName(J))} »</button>` : ''}`;
-  return `<div class="card"><h2>Ce que j’ai trouvé</h2>${imp.score < 3 ? '<div class="alert" style="margin-top:0">Peu d’informations reconnues : vérifiez bien ou complétez à la main.</div>' : ''}
-    <p class="mut">${same ? `Ressemble à votre contrat « ${esc(jobName(same))} ».` : 'Nouveau contrat détecté.'}${imp.ocr ? ' Document scanné : relisez les valeurs.' : ''}</p>
-    <table>${rows}${hours}${perks}</table>${lead}<button class="link" style="color:var(--mut)" data-a="dropimp">Annuler</button></div>`;
+    ? `<button class="main big" data-a="applypdf" data-t="${same.id}">Confirmer et mettre à jour « ${esc(jobName(same))} »</button><button class="big" style="margin-top:8px;width:100%" data-a="applypdf" data-t="new">Confirmer comme nouveau contrat</button>`
+    : `<button class="main big" data-a="applypdf" data-t="new">Confirmer ce contrat</button>${J ? `<button class="big" style="margin-top:8px;width:100%" data-a="applypdf" data-t="${J.id}">Mettre à jour « ${esc(jobName(J))} »</button>` : ''}`;
+  return `<div class="card"><h2>Vérifiez et confirmez</h2>
+    <p class="mut">${same ? `Ressemble à votre contrat « ${esc(jobName(same))} ».` : 'Nouveau contrat détecté.'} Tout est pré-rempli : corrigez seulement ce qui est faux.${imp.ocr ? ' Document scanné : relisez bien.' : ''}</p>
+    ${missing.length ? `<div class="alert">Pas trouvé dans le document : ${missing.join(', ')}. Complétez si vous le pouvez.</div>` : ''}
+    <div class="stack" style="margin-top:12px"><label>Type de contrat<select data-imp="kind">${f.kind ? '' : '<option value="">À préciser</option>'}${Object.entries(C.KINDS).map(([k, v]) => `<option value="${k}" ${f.kind === k ? 'selected' : ''}>${v.label}</option>`).join('')}</select></label>
+      ${inp('job', 'Poste', 'text')}${inp('client', 'Entreprise', 'text')}</div>
+    <div class="row">${inp('rate', 'Taux brut €/h', 'number')}${inp('week', 'Heures par semaine', 'number')}</div>
+    <div class="row">${inp('from', 'Début', 'date')}${inp('to', 'Fin', 'date')}</div>
+    <div class="row">${inp('start', 'Arrivée habituelle', 'time')}${inp('end', 'Départ habituel', 'time')}</div>
+    <p class="mut" style="margin-top:10px">Jours travaillés</p><div class="days">${days.map((on, i) => `<button data-a="impday" data-v="${i}" class="${on ? 'on' : ''}" aria-label="${DAYNAMES[i]}" aria-pressed="${on}">${LETTERS[i]}</button>`).join('')}</div>
+    ${rows || perks ? `<table style="margin-top:12px">${rows}${perks}</table>` : ''}${lead}<button class="link" style="color:var(--mut)" data-a="dropimp">Annuler</button></div>`;
 }
 /* Les réglages d'un contrat lu : seulement ce qui a été trouvé. */
 function patchFromFound(f) {
@@ -715,7 +771,7 @@ function patchFromFound(f) {
 function applyRota(job, f) {
   if (!(f.start && f.end)) return;
   job.rota.on = true; job.rota.n = 1;
-  job.rota.weeks[0] = { s: f.start, e: f.end, days: [true, true, true, true, true, false, false] };
+  job.rota.weeks[0] = { s: f.start, e: f.end, days: (f.days || WORKDAYS).slice() };
 }
 const readingShown = () => !!N || tab === 'home' || (tab === 'prof' && (sub.prof === 'contract' || sub.prof === 'docs'));
 /* Un seul bouton pour les contrats et les fiches de paie : l'appli reconnaît le document. */
@@ -853,7 +909,12 @@ function download(name, text, type) {
 }
 /* Redessine sans faire remonter la page. */
 function redraw() { const y = scrollY; render(); scrollTo(0, y); }
-function goto(t) { sheet = null; if (t === 'now') open(today()); else { tab = t; render(); } scrollTo(0, 0); }
+function goto(t) {
+  sheet = null;
+  if (t !== 'now') { tab = t; render(); }
+  else { open(today()); if (J && J.cfg.entry === 'week') { sub.now = 'week'; render(); } }
+  scrollTo(0, 0);
+}
 /* Note des congés sur les jours normalement travaillés entre deux dates ; une journée déjà saisie est remplacée. */
 function markLeave(from, to) {
   const plan = sched(to), now = Date.now();
@@ -887,9 +948,9 @@ const A = {
   pickother: () => $('#doc').click(),
   dropdoc: () => { dimp = null; redraw(); },
   async savedoc() {
-    const m = $('#d-month').value, num = id => { const v = parseFloat($('#' + id).value); return v >= 0 ? v : ''; };
+    const f = dimp.found, m = f.month, file = dimp.file, val = v => v >= 0 ? v : '';
     if (!/^[0-9]{4}-[0-9]{2}$/.test(m)) return;
-    const h = num('d-h'), brut = num('d-brut'), net = num('d-net'), file = dimp.file, f = { ...dimp.found, month: m };
+    const h = val(f.h), brut = val(f.brut), net = val(f.net);
     if (h === '' && brut === '' && net === '') return;
     const j = applySlip(f, { h, brut, net });
     save();
@@ -932,6 +993,7 @@ const A = {
   takeidea: el => { const c = ideaList[+el.dataset.i]; if (c) { markLeave(c.from, c.to); sub.leave = 'mine'; redraw(); } },
   pickpdf: () => $('#pdf').click(),
   dropimp: () => { imp = null; redraw(); },
+  impday: el => { const d = (imp.found.days || WORKDAYS).slice(), i = +el.dataset.v; d[i] = !d[i]; imp.found.days = d; redraw(); },
   rmperk: el => { J.perks.splice(+el.dataset.i, 1); edit(); redraw(); },
   applypdf(el) {
     const f = imp.found, patch = patchFromFound(f);
@@ -978,6 +1040,32 @@ const A = {
     const now = Date.now(); d.mod = now + 1;
     if (J.abs[sel]) { delete J.abs[sel]; J.del[sel] = now; }
     J.days[sel] = d; edit(); dirty = false; redraw();
+  },
+  workrest: () => { extraDay = sel; redraw(); },
+  wk: el => { sel = C.addDays(sel, +el.dataset.n); redraw(); },
+  goweek: () => { tab = 'now'; sub.now = 'week'; sel = today(); render(); scrollTo(0, 0); },
+  saveweek() {
+    const plan = sched(), now = Date.now();
+    for (const line of document.querySelectorAll('#wform [data-wd]')) {
+      const date = line.dataset.wd, k = line.querySelector('select').value, d = J.days[date], a = J.abs[date];
+      const s = line.querySelector('[data-f="s"]').value, e = line.querySelector('[data-f="e"]').value;
+      if (k === 'w') {
+        if (!s || !e || (d && clockOf(d.s) === s && clockOf(d.e) === e)) continue;
+        const n = C.manual(date, s, e, d ? d.cut : J.cfg.cut);
+        if (C.worked(n) <= 0) continue;
+        n.base = d && d.base != null ? d.base : C.base(date, plan, J.cfg);
+        n.unpaid = d && C.split(d, plan, J.cfg).extra ? d.unpaid : 0;
+        n.mod = now + 1;
+        if (a) { delete J.abs[date]; J.del[date] = now; }
+        J.days[date] = n;
+      } else if (k === 'r') {
+        if (d || a) { delete J.days[date]; delete J.abs[date]; J.del[date] = now; }
+      } else if (!a || a.k !== k) {
+        if (d) { delete J.days[date]; J.del[date] = now; }
+        J.abs[date] = { k, mod: now + 1 };
+      }
+    }
+    edit(); redraw();
   },
   usual: el => { delete J.plan[el.dataset.d]; edit(); redraw(); },
   same: el => { J.rota.on = el.dataset.v === '1'; edit(); redraw(); },
@@ -1026,6 +1114,18 @@ document.addEventListener('input', e => {
 document.addEventListener('change', async e => {
   const el = e.target, row = el.closest('[data-plan]');
   if (el.dataset.new) N[el.dataset.new] = el.value;
+  else if (el.dataset.imp || el.dataset.dimp) {
+    /* Les corrections sont gardées : un réaffichage ne les efface pas. */
+    const k = el.dataset.imp || el.dataset.dimp, f = el.dataset.imp ? imp.found : dimp.found;
+    const v = el.type === 'number' ? parseFloat(el.value) : el.value.trim();
+    if (v === '' || Number.isNaN(v)) delete f[k]; else f[k] = v;
+    if (el.dataset.imp && k === 'week' && f.week && 'inPct' in f) Object.assign(f, CT.majorations(f.week, /caf/i.test(f.convention || '')));
+  }
+  else if (el.closest('#wform')) {
+    const line = el.closest('[data-wd]');
+    line.querySelector('.times').hidden = line.querySelector('select').value !== 'w';
+    weekTotal(true);
+  }
   else if (el.closest('#form')) touched();
   else if (row) {
     const date = row.dataset.plan, q = f => row.querySelector(`[data-f="${f}"]`);
@@ -1077,7 +1177,7 @@ function render() {
   $('#nav').innerHTML = Object.entries(VIEWS).map(([k, v]) => `<button data-a="tab" data-t="${k}" class="${k === tab ? 'on' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg>${v[0]}</button>`).join('');
   const box = $('#sheet');
   box.innerHTML = sheet && !N ? vSheet() : ''; box.hidden = !(sheet && !N);
-  if (!N) preview();
+  if (!N) { preview(); weekTotal(false); }
 }
 autoFill();
 open(today()); tab = 'home'; render();
