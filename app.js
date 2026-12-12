@@ -1,5 +1,8 @@
 'use strict';
 const KEY = 'mes-heures-v2';
+/* Compte d'essai : des données inventées, rangées à part, jamais synchronisées. */
+const DEMO = localStorage.getItem('mes-heures-demo') === '1';
+const STORE = DEMO ? 'mes-heures-essai' : KEY;
 const STEP = 15;
 const LETTERS = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
 const DAYNAMES = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
@@ -18,12 +21,12 @@ const $ = s => document.querySelector(s);
 let DB = load();
 let J = DB.jobs.find(j => j.id === DB.current) || null;   // contrat actif
 function load() {
-  try { return D.normalize(JSON.parse(localStorage.getItem(KEY))); }
+  try { return D.normalize(JSON.parse(localStorage.getItem(STORE))); }
   catch { return D.normalize(null); }
 }
-function saveLocal() { localStorage.setItem(KEY, JSON.stringify(DB)); }
+function saveLocal() { localStorage.setItem(STORE, JSON.stringify(DB)); }
 /* Enregistre sur l'appareil, puis dans le compte si on est connecté. */
-function save() { saveLocal(); Sync.changed(); }
+function save() { saveLocal(); if (!DEMO) Sync.changed(); }
 /* Une modification du contrat (réglages, planning, horaires habituels) : sa date sert à la fusion. */
 function edit() { J.mod = Date.now(); save(); }
 function useJob(id) { DB.current = id; J = DB.jobs.find(j => j.id === id) || null; saveLocal(); }
@@ -256,14 +259,16 @@ const SYNC_TXT = { syncing: 'Synchronisation…', idle: 'À jour', wait: 'En att
 const embedded = () => /FBAN|FBAV|Instagram|LinkedInApp|Snapchat|TikTok|; wv[)]| Line[/]/.test(navigator.userAgent);
 /* Page de connexion à l'ouverture, tant qu'on ne s'est pas connecté ni choisi de continuer sans compte. */
 const ENTRY_KEY = 'mes-heures-entree';
-const gate = () => !localStorage.getItem(ENTRY_KEY) && !Sync.user();
+const gate = () => !DEMO && !localStorage.getItem(ENTRY_KEY) && !Sync.user();
 const acctShown = () => gate() || (!N && tab === 'prof' && sub.prof === 'account');
 const vGate = () => `<div class="welcome"><img class="logo" src="icon-180.png" alt=""><h1>Mes Heures</h1><p class="mut">Notez vos horaires le soir, voyez votre salaire et vos heures sup.</p></div>
   ${vAccount()}
   <button class="big" style="width:100%;margin-top:12px" data-a="skip">Continuer sans compte</button>
+  <button class="link" style="color:var(--acc)" data-a="demo">Essayer avec un exemple</button>
   <p class="mut" style="text-align:center;margin-top:10px">Sans compte, tout reste sur votre appareil. Vous pourrez vous connecter plus tard dans Profil › Compte.</p>`;
 const GBUTTON = '<button class="gbtn" data-a="google"><i aria-hidden="true">G</i>Se connecter avec Google</button>';
 function vAccount() {
+  if (DEMO) return `<div class="card"><h2>Compte d’essai</h2><p class="mut" style="margin-bottom:10px">Tout est inventé et reste sur cet appareil. Vos propres données n’ont pas bougé.</p><button style="width:100%" data-a="demooff">Quitter l’essai</button></div>`;
   const st = Sync.status(), u = Sync.user();
   if (st === 'off') return `<div class="card"><h2>Compte</h2><p class="mut">Connexion indisponible pour l’instant (hors ligne ?). L’appli fonctionne normalement sur cet appareil.</p></div>`;
   if (!u) return `<div class="card"><h2>Compte</h2><p class="mut" style="margin-bottom:10px">Connectez-vous avec Google pour retrouver vos heures sur tous vos appareils. Facultatif : une fois connecté, vos données sont stockées chez Google (Firebase), liées à votre compte, et vous seul y avez accès.</p>
@@ -372,7 +377,7 @@ function vPrem() {
 function vSlip(t) {
   const s = J.slips[month] || { h: '', brut: '', net: '' }, c = J.cfg;
   const inp = (k, label) => `<label>${label}<input data-slip="${k}" type="number" step="any" min="0" inputmode="decimal" value="${s[k]}"></label>`;
-  const head = `<div class="card"><h2>Ma fiche de paie · ${esc(mlabel(month))}</h2><p class="mut" style="margin-bottom:10px">Ajoutez la fiche depuis l’accueil, ou recopiez ses chiffres ici : l’appli les compare à votre contrat et à vos heures.</p>
+  const head = `<div class="card" id="slip"><h2>Ma fiche de paie · ${esc(mlabel(month))}</h2><p class="mut" style="margin-bottom:10px">Ajoutez la fiche depuis l’accueil, ou recopiez ses chiffres ici : l’appli les compare à votre contrat et à vos heures.</p>
     <div class="row" style="margin-top:0">${inp('h', 'Heures payées')}${inp('brut', 'Brut €')}${inp('net', 'Net payé €')}</div>`;
   if (s.h === '' && s.brut === '' && s.net === '') return head + '</div>';
   const chk = C.checkSlip(s, list(), c, month);
@@ -529,6 +534,21 @@ function jobFromSlip(f, m) {
   return D.newJob({ kind: 'other', ifm: 0, iccp: 0, cpRate: 2.5, job: f.job || '', client: f.client || '', convention: f.convention || '', from: f.entry || m + '-01',
     rate: f.rate || 0, week, dayBase: Math.round(week / 5 * 60), ...CT.majorations(week, !!f.convention) });
 }
+/* Range la fiche dans son contrat (créé au besoin) et met à jour le taux et le net. */
+function applySlip(f, { h, brut, net }) {
+  const m = f.month;
+  let j = D.slipJob(DB.jobs, f, DB.current);
+  if (!j) { j = jobFromSlip(f, m); DB.jobs.push(j); }
+  /* Une fiche plus ancienne que d'autres déjà ajoutées ne change pas les réglages. */
+  if (!Object.keys(j.slips).some(x => x > m)) {
+    if (f.rate) j.cfg.rate = f.rate;
+    if (f.cotis && brut > f.cotis) j.cfg.net = Math.round((brut - f.cotis) / brut * 1000) / 10;
+  }
+  j.slips[m] = { h, brut, net, mod: Date.now() };
+  for (const k of ['hs', 'nature', 'cotis', 'rate']) if (f[k] !== undefined) j.slips[m][k] = f[k];
+  j.mod = Date.now(); useJob(j.id);
+  return j;
+}
 const vDocForm = () => `${vImport()}<button class="link" style="color:var(--mut)" data-a="pickother">Garder un autre fichier (attestation, courrier…)</button>`;
 function vDocs() {
   if (docsFor !== J.id) { docsFor = J.id; loadDocs(); }
@@ -572,6 +592,7 @@ function vHome() {
   return `${jobChip()}<h1>Accueil</h1>
     <div class="hero"><small>Net payé · ${mlabel(month)}</small><b>${eur(net)}</b><small>${dur(t.paid)} travaillées${t.unpaid ? ` · ${dur(t.unpaid)} sup non payées` : ''}</small>
       ${fnet ? `<p><span>Prévu sur le mois entier</span><strong>${eur(fnet)}</strong></p>` : ''}</div>
+    ${DEMO ? vDemoTips() : ''}
     ${imp || dimp ? vImport() : '<button class="big" style="width:100%;margin-top:12px" data-a="pickpdf">Ajouter un contrat ou une fiche de paie</button>'}
     ${vGoal(net)}${vTodo()}
     <div class="card">${monthNav()}<div class="cal-head">${head}</div><div class="cal-grid">${grid}</div>
@@ -758,6 +779,7 @@ function vAcct() {
   return `${vAccount()}
     <div class="card"><h2>Sauvegarde</h2><p class="mut" style="margin-bottom:10px">Vos données restent sur cet appareil. Sauvegardez-les de temps en temps, ou pour changer de téléphone.</p>
       <div class="row" style="margin-top:0"><button data-a="export">Sauvegarder</button><button data-a="import">Restaurer</button></div></div>
+    ${DEMO ? '' : '<div class="card"><h2>Essayer</h2><p class="mut" style="margin-bottom:10px">Un compte d’exemple, à part, pour tester l’appli sans toucher à vos données.</p><button style="width:100%" data-a="demo">Essayer avec un exemple</button></div>'}
     <button class="link" data-a="deljob">Supprimer ce contrat</button>`;
 }
 function vProf() {
@@ -781,7 +803,46 @@ function vNew() {
       <button class="main big" data-a="create">Commencer</button>
       ${J ? '<button class="link" data-a="cancel">Annuler</button>' : ''}</div>
     ${J ? '' : '<button class="link" style="color:var(--acc)" data-a="import">J’ai déjà une sauvegarde</button>'}
+    ${J || DEMO ? '' : '<button class="link" style="color:var(--acc)" data-a="demo">Essayer avec un exemple</button>'}
     <p class="mut" style="text-align:center;margin-top:10px">Sans compte, tout reste sur votre appareil.</p>`;
+}
+
+/* ---------- Compte d'essai ---------- */
+let demoState = DEMO && !DB.jobs.length ? 'build' : '';
+/* Les jours où l'exemple dépasse l'horaire (minutes). En novembre, la fiche n'en paie que 2 h sur 6. */
+const DEMO_EXTRA = { '2026-10-07': 60, '2026-10-14': 60, '2026-10-15': 60, '2026-10-21': 60, '2026-11-04': 120, '2026-11-05': 60, '2026-11-18': 120, '2026-11-25': 60 };
+const demoBar = () => '<div class="demo"><span><b>Compte d’essai</b> · données inventées</span><button class="small" data-a="demooff">Quitter</button></div>';
+const vDemoTips = () => `<div class="card"><h2>Pour essayer</h2><p class="mut" style="margin-bottom:10px">Un contrat à 39 h et deux fiches de paie inventés, avec les heures déjà notées. En novembre, la fiche oublie des heures sup.</p>
+  <button class="main big" style="margin-top:0" data-a="demonov">Voir la fiche de novembre</button>
+  <p class="mut" style="margin-top:10px">Pour tester l’ajout vous-même : <a href="exemples/contrat.pdf" download>contrat</a> · <a href="exemples/fiche-octobre.pdf" download>fiche d’octobre</a> · <a href="exemples/fiche-novembre.pdf" download>fiche de novembre</a></p></div>`;
+const vDemoWait = () => demoState === 'error'
+  ? '<div class="card"><h2>Essai indisponible</h2><p class="mut">Les documents d’exemple n’ont pas pu être lus. Vérifiez votre connexion et réessayez.</p></div>'
+  : '<div class="card"><h2>Préparation de l’essai…</h2><p class="mut">Lecture du contrat et des fiches d’exemple.</p></div>';
+/* Construit l'exemple avec la vraie lecture des documents : ce qu'on voit est ce que fait l'appli. */
+async function buildDemo() {
+  try {
+    const open_ = async name => { const r = await fetch(`exemples/${name}.pdf`); if (!r.ok) throw new Error(name); return new File([await r.blob()], name + '.pdf', { type: 'application/pdf' }); };
+    const read = async file => (await PDFRead.read(file)).text;
+    const contract = await open_('contrat'), p = CT.parse(await read(contract));
+    const j = D.newJob(patchFromFound(p.found)); applyRota(j, p.found); j.perks = p.perks.slice(); j.mod = Date.now();
+    DB.jobs.push(j); useJob(j.id);
+    await Vault.add({ jobId: j.id, type: 'contrat', name: contract.name, month: '2026-10' }, contract).catch(() => {});
+    for (const name of ['fiche-octobre', 'fiche-novembre']) {
+      const file = await open_(name), f = CT.slip(await read(file)).found;
+      applySlip(f, f);
+      await Vault.add({ jobId: j.id, type: 'paie', name: file.name, month: f.month, h: f.h, brut: f.brut, net: f.net }, file).catch(() => {});
+    }
+    const plan = C.schedule(J.cfg, J.rota, J.plan, today());
+    for (const date of Object.keys(plan).sort()) {
+      const x = plan[date];
+      if (date >= today() || x.off || L.holiday(date)) continue;
+      const extra = DEMO_EXTRA[date] || 0, d = C.manual(date, x.s, hhmm(minutes(x.e) + extra), J.cfg.cut);
+      d.base = C.planMinutes(x, J.cfg.cut); d.unpaid = extra ? 0 : 'all'; d.mod = Date.now();
+      J.days[date] = d;
+    }
+    save(); demoState = ''; tab = 'home'; month = today().slice(0, 7);
+  } catch { localStorage.removeItem(STORE); demoState = 'error'; }
+  render();
 }
 
 /* ---------- Actions ---------- */
@@ -807,6 +868,12 @@ let acctErr = '';
 const A = {
   signout: async () => { if (await Sync.flush() || confirm('Des modifications ne sont pas encore envoyées. Se déconnecter quand même ? Elles restent sur cet appareil.')) { localStorage.removeItem(ENTRY_KEY); Sync.signOut(); } },
   google: () => Sync.signIn(),
+  demo: () => { localStorage.setItem('mes-heures-demo', '1'); localStorage.removeItem('mes-heures-essai'); location.reload(); },
+  async demooff() {
+    for (const j of DB.jobs) await Vault.removeJob(j.id).catch(() => {});
+    localStorage.removeItem('mes-heures-demo'); localStorage.removeItem('mes-heures-essai'); location.reload();
+  },
+  demonov: () => { month = '2026-11'; tab = 'sum'; sub.sum = 'month'; render(); $('#slip').scrollIntoView(); },
   skip: () => { localStorage.setItem(ENTRY_KEY, 'sans'); render(); scrollTo(0, 0); },
   gate: () => { localStorage.removeItem(ENTRY_KEY); render(); scrollTo(0, 0); },
   delacct: async () => {
@@ -824,16 +891,8 @@ const A = {
     if (!/^[0-9]{4}-[0-9]{2}$/.test(m)) return;
     const h = num('d-h'), brut = num('d-brut'), net = num('d-net'), file = dimp.file, f = { ...dimp.found, month: m };
     if (h === '' && brut === '' && net === '') return;
-    let j = D.slipJob(DB.jobs, f, DB.current);
-    if (!j) { j = jobFromSlip(f, m); DB.jobs.push(j); }
-    /* Une fiche plus ancienne que d'autres déjà ajoutées ne change pas les réglages. */
-    if (!Object.keys(j.slips).some(x => x > m)) {
-      if (f.rate) j.cfg.rate = f.rate;
-      if (f.cotis && brut > f.cotis) j.cfg.net = Math.round((brut - f.cotis) / brut * 1000) / 10;
-    }
-    j.slips[m] = { h, brut, net, mod: Date.now() };
-    for (const k of ['hs', 'nature', 'cotis', 'rate']) if (f[k] !== undefined) j.slips[m][k] = f[k];
-    j.mod = Date.now(); useJob(j.id); save();
+    const j = applySlip(f, { h, brut, net });
+    save();
     try { await Vault.add({ jobId: j.id, type: 'paie', name: file.name.slice(0, 80), month: m, h, brut, net }, file); } catch { docErr = 'Enregistrement impossible (espace plein ?).'; }
     dimp = null; docsFor = ''; N = null; month = m; tab = 'sum'; sub.sum = 'month'; render(); scrollTo(0, 0);
   },
@@ -1007,12 +1066,13 @@ document.addEventListener('change', async e => {
 
 const VIEWS = { home: ['Accueil', vHome], now: ['Saisie', vNow], leave: ['Congés', vLeave], sum: ['Bilan', vSum], prof: ['Profil', vProf] };
 function render() {
+  if (demoState) { $('#view').innerHTML = demoBar() + vDemoWait(); $('#nav').hidden = true; $('#sheet').hidden = true; return; }
   if (!J && !N) N = blank();
   if (gate()) {
     $('#view').innerHTML = vGate(); $('#nav').hidden = true; $('#sheet').hidden = true;
     return;
   }
-  $('#view').innerHTML = N ? vNew() : VIEWS[tab][1]();
+  $('#view').innerHTML = (DEMO ? demoBar() : '') + (N ? vNew() : VIEWS[tab][1]());
   $('#nav').hidden = !!N;
   $('#nav').innerHTML = Object.entries(VIEWS).map(([k, v]) => `<button data-a="tab" data-t="${k}" class="${k === tab ? 'on' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg>${v[0]}</button>`).join('');
   const box = $('#sheet');
@@ -1022,8 +1082,9 @@ function render() {
 autoFill();
 open(today()); tab = 'home'; render();
 if (J) saveLocal();
+if (demoState) buildDemo();
 document.addEventListener('visibilitychange', () => { if (!document.hidden && autoFill() && !N && !(document.activeElement && document.activeElement.matches('input'))) redraw(); });
-Sync.init({
+if (!DEMO) Sync.init({
   error: e => { acctErr = e; redraw(); },
   status: () => { if ((acctShown() || (tab === 'prof' && !N)) && !(document.activeElement && document.activeElement.matches('input'))) redraw(); },
   user: u => {

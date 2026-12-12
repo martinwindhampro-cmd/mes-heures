@@ -1,0 +1,85 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> /Contents 4 0 R >>
+endobj
+4 0 obj
+<< /Length 2371 >>
+stream
+BT /F2 9 Tf 150 815 Td (EXEMPLE — DOCUMENT FICTIF, SANS AUCUNE VALEUR) Tj ET
+BT /F2 10 Tf 50 785 Td (BULLETIN DE SALAIRE) Tj ET
+BT /F1 10 Tf 50 769 Td (Période : Octobre 2026) Tj ET
+BT /F2 10 Tf 50 745 Td (SARL LE COMPTOIR EXEMPLE) Tj ET
+BT /F1 10 Tf 50 729 Td (12 rue de l'Exemple 69000 LYON) Tj ET
+BT /F1 10 Tf 50 713 Td (Siret : 000 000 000 00000) Tj ET
+BT /F1 10 Tf 50 689 Td (Salarié : Camille Essai) Tj ET
+BT /F1 10 Tf 50 673 Td (Emploi : Serveur   Statut : Employé) Tj ET
+BT /F1 10 Tf 50 657 Td (Entrée : 01/10/2026) Tj ET
+BT /F1 10 Tf 50 641 Td (Convention collective : Hôtels, cafés, restaurants) Tj ET
+BT /F1 10 Tf 50 617 Td (Eléments de paie) Tj ET
+BT /F1 10 Tf 320 617 Td (Base) Tj ET
+BT /F1 10 Tf 400 617 Td (Taux) Tj ET
+BT /F1 10 Tf 480 617 Td (Montant) Tj ET
+BT /F1 10 Tf 50 601 Td (Salaire de base) Tj ET
+BT /F1 10 Tf 320 601 Td (151.67) Tj ET
+BT /F1 10 Tf 400 601 Td (12.5000) Tj ET
+BT /F1 10 Tf 480 601 Td (1895.88) Tj ET
+BT /F1 10 Tf 50 585 Td (Heures supplémentaires mensualisées 10%) Tj ET
+BT /F1 10 Tf 320 585 Td (17.33) Tj ET
+BT /F1 10 Tf 400 585 Td (13.7500) Tj ET
+BT /F1 10 Tf 480 585 Td (238.29) Tj ET
+BT /F1 10 Tf 50 569 Td (Heures supplémentaires 20%) Tj ET
+BT /F1 10 Tf 320 569 Td (4.00) Tj ET
+BT /F1 10 Tf 400 569 Td (15.0000) Tj ET
+BT /F1 10 Tf 480 569 Td (60.00) Tj ET
+BT /F1 10 Tf 50 553 Td (Salaire brut) Tj ET
+BT /F1 10 Tf 320 553 Td () Tj ET
+BT /F1 10 Tf 400 553 Td () Tj ET
+BT /F1 10 Tf 480 553 Td (2194.17) Tj ET
+BT /F1 10 Tf 50 529 Td (Total des cotisations et contributions) Tj ET
+BT /F1 10 Tf 320 529 Td () Tj ET
+BT /F1 10 Tf 400 529 Td () Tj ET
+BT /F1 10 Tf 480 529 Td (482.72) Tj ET
+BT /F1 10 Tf 50 505 Td (Net à payer avant impôt sur le revenu) Tj ET
+BT /F1 10 Tf 320 505 Td () Tj ET
+BT /F1 10 Tf 400 505 Td () Tj ET
+BT /F1 10 Tf 480 505 Td (1711.45) Tj ET
+BT /F1 10 Tf 50 489 Td (Impôt sur le revenu prélevé à la source) Tj ET
+BT /F1 10 Tf 320 489 Td () Tj ET
+BT /F1 10 Tf 400 489 Td (0.0000) Tj ET
+BT /F1 10 Tf 480 489 Td (0.00) Tj ET
+BT /F1 10 Tf 50 473 Td (Net payé) Tj ET
+BT /F1 10 Tf 320 473 Td () Tj ET
+BT /F1 10 Tf 400 473 Td () Tj ET
+BT /F1 10 Tf 480 473 Td (1711.45) Tj ET
+BT /F1 10 Tf 50 449 Td (Congés     Acquis     Pris     Solde) Tj ET
+BT /F1 10 Tf 50 433 Td (2.50     0.00     2.50) Tj ET
+BT /F1 10 Tf 50 409 Td (Net payé : 1711.45 euros) Tj ET
+BT /F1 10 Tf 50 393 Td (Paiement le 31/10/2026 par virement) Tj ET
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+6 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+xref
+0 7
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000251 00000 n 
+0000002674 00000 n 
+0000002771 00000 n 
+trailer
+<< /Size 7 /Root 1 0 R >>
+startxref
+2873
+%%EOF
