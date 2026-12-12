@@ -1,5 +1,5 @@
 /* Réseau d'abord, copie locale si hors ligne. */
-const CACHE = 'mes-heures-v12';
+const CACHE = 'mes-heures-v13';
 const FILES = ['./', 'index.html', 'style.css', 'calc.js', 'data.js', 'life.js', 'contract.js', 'pdfread.js', 'store.js', 'firebase-config.js', 'sync.js', 'app.js', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png', 'exemples/contrat.pdf', 'exemples/fiche-octobre.pdf', 'exemples/fiche-novembre.pdf'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));

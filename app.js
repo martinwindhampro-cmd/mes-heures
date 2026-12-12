@@ -159,7 +159,7 @@ function vWeek() {
     const s = d ? clockOf(d.s) : planned ? p.s : '', e = d ? clockOf(d.e) : planned ? p.e : '';
     const done = d || a || k === 'r';
     editable++; if (!done) pending++;
-    return `<div class="wday" data-wd="${date}"><div class="head"><div>${title}<div class="mut">${done ? (d || a ? '✓ confirmé' : hol ? esc(hol) : 'repos') : 'pré-rempli'}</div></div>
+    return `<div class="wday k-${k === 'w' ? 'worked' : k === 'r' ? 'rest' : k}" data-wd="${date}"><div class="head"><div>${title}<div class="mut">${done ? (d || a ? '✓ confirmé' : hol ? esc(hol) : 'repos') : 'pré-rempli'}</div></div>
       <select aria-label="${dlabel(date)}">${DAY_KINDS.map(([v, label]) => `<option value="${v}" ${v === k ? 'selected' : ''}>${label}</option>`).join('')}</select></div>
       <div class="row times" ${k === 'w' ? '' : 'hidden'}><label>Arrivée<input type="time" data-f="s" value="${s}"></label><label>Départ<input type="time" data-f="e" value="${e}"></label></div></div>`;
   }).join('');
@@ -226,8 +226,7 @@ function vDays() {
   const cards = Object.keys(months).map(m => `<div class="card"><h2>${mlabel(m)}</h2>${months[m].map(d => {
     const s = C.split(d, plan, J.cfg);
     const tags = (s.unpaid ? `<span class="pill no">${dur(s.unpaid)} sup non payé</span> ` : '') + (s.extra - s.unpaid ? `<span class="pill ok">${dur(s.extra - s.unpaid)} sup payé</span>` : '');
-    return `<div class="item"><div class="head"><div><b>${dlabel(d.date)}</b><div class="mut">${clockOf(d.s)} – ${clockOf(d.e)} · ${dur(s.worked)} (base ${dur(d.base ?? C.base(d.date, plan, J.cfg))})</div>${tags}</div>
-      <button class="small" data-a="pick" data-d="${d.date}">Modifier</button></div></div>`;
+    return `<div class="item">${shiftRow(d.date, plan)}<div class="mut" style="margin:4px 0 0 54px">base ${dur(d.base ?? C.base(d.date, plan, J.cfg))}</div>${tags ? `<div style="margin-left:54px">${tags}</div>` : ''}</div>`;
   }).join('')}</div>`).join('');
   return `<h1>Mes heures</h1>${cards || '<div class="card empty">Aucune journée saisie.<br>Enregistrez la première depuis l’onglet Journée.</div>'}`;
 }
@@ -622,6 +621,22 @@ function nextHolidays(from, n) {
   for (const date of Object.keys({ ...L.holidays(y), ...L.holidays(y + 1) }).sort()) if (date >= from && out.length < n) out.push(date);
   return out;
 }
+/* Le planning de la semaine : un créneau par jour, coloré selon son état. */
+let pweek = 0;
+function shiftRow(date, plan) {
+  const t = today(), d = J.days[date], p = plan[date], kind = L.dayKind(J, plan, date, t);
+  let main = KIND_LABEL[kind] || 'Hors contrat', side = '';
+  if (d) { main = `${clockOf(d.s)} – ${clockOf(d.e)}`; side = dur(C.worked(d)); }
+  else if ((kind === 'plan' || kind === 'miss') && p && !p.off) { main = `${p.s} – ${p.e}`; side = kind === 'miss' ? 'à confirmer' : 'prévu'; }
+  return `<div class="sday${date === t ? ' today' : ''}"><span>${dlabel(date, { weekday: 'short' })}<b>${C.parse(date).getDate()}</b></span>
+    <button class="shift k-${kind}" data-a="daysheet" data-d="${date}">${main}<em>${side}</em></button></div>`;
+}
+function vPlanning() {
+  const plan = sched(), start = C.addDays(C.monday(today()), pweek * 7);
+  return `<div class="card"><h2>Mon planning</h2>${weekNav('pweek', start)}
+    ${LETTERS.map((_, i) => shiftRow(C.addDays(start, i), plan)).join('')}
+    <button class="${start > today() ? 'big' : 'main big'}" style="width:100%" data-a="goweek" data-w="${start}">${start > today() ? 'Voir la semaine' : 'Confirmer ma semaine'}</button></div>`;
+}
 function vHome() {
   const plan = sched(), cells = L.monthGrid(J, plan, month, today()), cnt = L.monthCounts(cells);
   const inM = d => d.startsWith(month), t = C.totals(list(), plan, J.cfg, inM);
@@ -638,6 +653,7 @@ function vHome() {
     <div class="hero"><small>Net payé · ${mlabel(month)}</small><b>${eur(net)}</b><small>${dur(t.paid)} travaillées${t.unpaid ? ` · ${dur(t.unpaid)} sup non payées` : ''}</small>
       ${fnet ? `<p><span>Prévu sur le mois entier</span><strong>${eur(fnet)}</strong></p>` : ''}</div>
     ${DEMO ? vDemoTips() : ''}
+    ${vPlanning()}
     ${imp || dimp ? vImport() : '<button class="big" style="width:100%;margin-top:12px" data-a="pickpdf">Ajouter un contrat ou une fiche de paie</button>'}
     ${vGoal(net)}${vTodo()}
     <div class="card">${monthNav()}<div class="cal-head">${head}</div><div class="cal-grid">${grid}</div>
@@ -1042,8 +1058,9 @@ const A = {
     J.days[sel] = d; edit(); dirty = false; redraw();
   },
   workrest: () => { extraDay = sel; redraw(); },
+  pweek: el => { pweek += +el.dataset.n / 7; redraw(); },
   wk: el => { sel = C.addDays(sel, +el.dataset.n); redraw(); },
-  goweek: () => { tab = 'now'; sub.now = 'week'; sel = today(); render(); scrollTo(0, 0); },
+  goweek: el => { tab = 'now'; sub.now = 'week'; sel = (el && el.dataset.w) || today(); render(); scrollTo(0, 0); },
   saveweek() {
     const plan = sched(), now = Date.now();
     for (const line of document.querySelectorAll('#wform [data-wd]')) {
