@@ -205,3 +205,31 @@ button.shift{display:flex;justify-content:space-between;align-items:center;gap:8
 .wday.k-worked,.wday.k-conge,.wday.k-recup,.wday.k-maladie,.wday.k-absence,.wday.k-rest{background:none;color:inherit;box-shadow:none}
 .todo{border-left:4px solid var(--warn)}
 .jobs button{border-radius:12px}
+
+/* en-tête de l'accueil */
+.top{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+.top img{width:44px;height:44px;border-radius:12px}.top h1{margin:0;font-size:21px}
+
+/* la journée en cours */
+.today-card{border-left:6px solid var(--line)}
+.today-card>small{display:block;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)}
+.today-card>b{display:block;font-size:28px;letter-spacing:-.02em;line-height:1.2;margin-top:4px}
+.today-card.t-plan{border-left-color:var(--acc)}.today-card.t-worked{border-left-color:#9b7bea}
+.today-card.t-conge{border-left-color:#38b77c}.today-card.t-recup{border-left-color:#e0a21f}
+.today-card.t-maladie,.today-card.t-absence{border-left-color:#e8607f}
+.next{margin-top:12px;padding-top:10px;border-top:1px solid var(--line);font-size:13px;color:var(--mut)}.next b{color:var(--txt)}
+
+.hero .head small{margin:0}.hero .bar{margin-top:12px}
+.hero p{border-top:0;padding-top:0}
+.wsum{margin-top:14px;font-size:14px}.bar i.over{background:#e0a21f}
+.card>.seg{margin-bottom:2px}
+
+/* message avec annulation */
+#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(74px + env(safe-area-inset-bottom));z-index:4;display:flex;align-items:center;gap:14px;width:min(480px,calc(100% - 24px));padding:10px 10px 10px 18px;border-radius:99px;background:var(--txt);color:var(--card);font-size:14px;font-weight:600;box-shadow:0 10px 30px -10px #0008}
+#toast span{flex:1}#toast button{border:0;background:none;color:var(--card);text-decoration:underline;padding:8px 10px}
+
+/* apparition en douceur d'un écran */
+#view.in{animation:in .18s ease-out}
+@keyframes in{from{opacity:0}}
+@media (prefers-reduced-motion:reduce){#view.in,#sheet .panel{animation:none}}
+.logo{box-shadow:0 8px 24px -10px #2b66fe99}

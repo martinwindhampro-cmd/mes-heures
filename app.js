@@ -303,7 +303,7 @@ const embedded = () => /FBAN|FBAV|Instagram|LinkedInApp|Snapchat|TikTok|; wv[)]|
 const ENTRY_KEY = 'mes-heures-entree';
 const gate = () => !DEMO && !localStorage.getItem(ENTRY_KEY) && !Sync.user();
 const acctShown = () => gate() || (!N && tab === 'prof' && sub.prof === 'account');
-const vGate = () => `<div class="welcome"><img class="logo" src="icon-180.png" alt=""><h1>Mes Heures</h1><p class="mut">Notez vos horaires le soir, voyez votre salaire et vos heures sup.</p></div>
+const vGate = () => `<div class="welcome"><img class="logo" src="icon-180.png?v=19" alt=""><h1>Mes Heures</h1><p class="mut">Notez vos horaires le soir, voyez votre salaire et vos heures sup.</p></div>
   ${vAccount()}
   <button class="big" style="width:100%;margin-top:12px" data-a="skip">Continuer sans compte</button>
   <button class="link" style="color:var(--acc)" data-a="demo">Essayer avec un exemple</button>
@@ -361,12 +361,8 @@ function autoFill() {
   return fillDays(dates, true);
 }
 function vTodo() {
-  const t = today(), plan = sched(), miss = missDays(), p = plan[t], e = J.cfg.entry;
+  const miss = missDays(), e = J.cfg.entry;
   let html = '';
-  if (e === 'day' && p && !p.off && L.dayKind(J, plan, t, t) === 'plan' && !J.days[t]) {
-    html += `<div class="card todo"><div class="head"><div><small class="mut">Aujourd’hui</small><div><b>Prévu ${p.s} – ${p.e}</b></div></div></div>
-      <div class="row"><button class="main" data-a="todayplan">Comme prévu</button><button data-a="gowrite" data-d="${t}">Autre horaire</button></div></div>`;
-  }
   if (miss.length) {
     const shown = miss.slice(-7).map(d => esc(dlabel(d, { weekday: 'short', day: 'numeric' }))).join(', ') + (miss.length > 7 ? ` et ${miss.length - 7} autres` : '');
     html += `<div class="card todo"><h2>${e === 'week' ? 'Ma semaine à valider' : 'À valider'}</h2><p class="mut" style="margin-bottom:10px">${miss.length} jour${miss.length > 1 ? 's' : ''} prévu${miss.length > 1 ? 's' : ''} sans saisie : ${shown}.</p>
@@ -631,40 +627,96 @@ function shiftRow(date, plan) {
   return `<div class="sday${date === t ? ' today' : ''}"><span>${dlabel(date, { weekday: 'short' })}<b>${C.parse(date).getDate()}</b></span>
     <button class="shift k-${kind}" data-a="daysheet" data-d="${date}">${main}<em>${side}</em></button></div>`;
 }
-function vPlanning() {
-  const plan = sched(), start = C.addDays(C.monday(today()), pweek * 7);
-  return `<div class="card"><h2>Mon planning</h2>${weekNav('pweek', start)}
-    ${LETTERS.map((_, i) => shiftRow(C.addDays(start, i), plan)).join('')}
-    <button class="${start > today() ? 'big' : 'main big'}" style="width:100%" data-a="goweek" data-w="${start}">${start > today() ? 'Voir la semaine' : 'Confirmer ma semaine'}</button></div>`;
+/* Planning : la semaine en créneaux, ou le mois en calendrier. */
+let pview = 'week';
+function vWeekPlan(plan) {
+  const t = today(), start = C.addDays(C.monday(t), pweek * 7), dates = LETTERS.map((_, i) => C.addDays(start, i));
+  const worked = dates.reduce((n, d) => n + (J.days[d] ? C.worked(J.days[d]) : 0), 0), goal = J.cfg.week * 60;
+  const pending = dates.some(d => { const k = L.dayKind(J, plan, d, t); return k === 'miss' || (d === t && k === 'plan' && !J.days[d]); });
+  return `${weekNav('hweek', start)}${dates.map(d => shiftRow(d, plan)).join('')}
+    <div class="head wsum"><span><b>${dur(worked)}</b> notées</span><span class="mut">contrat ${dur(goal)}</span></div>
+    <div class="bar"><i class="${worked > goal ? 'over' : ''}" style="width:${goal ? Math.min(100, Math.round(worked / goal * 100)) : 0}%"></i></div>
+    <button class="${pending ? 'main big' : 'big'}" style="width:100%" data-a="goweek" data-w="${start}">${pending ? 'Confirmer ma semaine' : 'Voir la semaine en détail'}</button>`;
 }
-function vHome() {
-  const plan = sched(), cells = L.monthGrid(J, plan, month, today()), cnt = L.monthCounts(cells);
-  const inM = d => d.startsWith(month), t = C.totals(list(), plan, J.cfg, inM);
-  const net = C.netParts(t.basePaid, J.cfg).total, f = C.forecast(plan, J.cfg, inM), fnet = f.minutes ? C.netParts(f.base, J.cfg).total : 0;
-  const head = LETTERS.map(l => `<span>${l}</span>`).join('');
+function vMonthPlan(plan) {
+  const cells = L.monthGrid(J, plan, month, today()), cnt = L.monthCounts(cells);
   const grid = cells.map(c => {
     const d = J.days[c.date], note = d ? Math.round(C.worked(d) / 6) / 10 + ' h' : '';
     return `<button data-a="daysheet" data-d="${c.date}" class="cal k-${c.kind} ${c.in ? '' : 'out'} ${c.date === today() ? 'today' : ''}" aria-label="${dlabel(c.date)} : ${KIND_LABEL[c.kind] || 'Hors contrat'}${c.holiday ? ', ' + c.holiday : ''}"><b>${C.parse(c.date).getDate()}</b><i>${c.in ? note : ''}</i></button>`;
   }).join('');
-  const lv = L.leave(J, today()), nh = nextHolidays(today(), 1)[0];
   const pills = [cnt.worked && `<span class="pill ok">${cnt.worked} jour${cnt.worked > 1 ? 's' : ''} travaillé${cnt.worked > 1 ? 's' : ''}</span>`, cnt.miss && `<span class="pill warn">${cnt.miss} à saisir</span>`,
     (cnt.absence + cnt.maladie) && `<span class="pill no">${cnt.absence + cnt.maladie} absence${cnt.absence + cnt.maladie > 1 ? 's' : ''}</span>`, cnt.conge && `<span class="pill vio">${cnt.conge} congé${cnt.conge > 1 ? 's' : ''}</span>`].filter(Boolean).join('');
-  return `${jobChip()}<h1>Accueil</h1>
-    <div class="hero"><small>Net payé · ${mlabel(month)}</small><b>${eur(net)}</b><small>${dur(t.paid)} travaillées${t.unpaid ? ` · ${dur(t.unpaid)} sup non payées` : ''}</small>
-      ${fnet ? `<p><span>Prévu sur le mois entier</span><strong>${eur(fnet)}</strong></p>` : ''}</div>
-    ${DEMO ? vDemoTips() : ''}
-    ${vPlanning()}
-    ${imp || dimp ? vImport() : '<button class="big" style="width:100%;margin-top:12px" data-a="pickpdf">Ajouter un contrat ou une fiche de paie</button>'}
-    ${vGoal(net)}${vTodo()}
-    <div class="card">${monthNav()}<div class="cal-head">${head}</div><div class="cal-grid">${grid}</div>
-      <div class="legend">${LEGEND.map(([k, l]) => `<span><i class="dot k-${k}"></i>${l}</span>`).join('')}</div>
-      <p class="mut" style="margin-top:8px">Touchez un jour pour saisir vos heures ou noter un congé, une absence.</p></div>
-    ${pills ? `<div class="pills" style="margin-top:12px">${pills}</div>` : ''}
-    <div class="card"><div class="head"><div><small class="mut">Prochain jour férié</small><div><b>${nh ? esc(dlabel(nh, { weekday: 'long', day: 'numeric', month: 'long' })) : '—'}</b></div><div class="mut">${nh ? esc(L.holiday(nh)) : ''}</div></div>
-      <button class="small" data-a="tab" data-t="leave">Congés</button></div>
-      ${lv.rate > 0 ? `<p class="mut" style="margin-top:10px">Congés restants : <b>${fr(lv.left)} jour${lv.left > 1 ? 's' : ''}</b></p>` : ''}</div>`;
+  return `${monthNav()}<div class="cal-head">${LETTERS.map(l => `<span>${l}</span>`).join('')}</div><div class="cal-grid">${grid}</div>
+    <div class="legend">${LEGEND.map(([k, l]) => `<span><i class="dot k-${k}"></i>${l}</span>`).join('')}</div>
+    ${pills ? `<div class="pills" style="margin:12px 0 0">${pills}</div>` : ''}`;
+}
+function vPlanning() {
+  const plan = sched(C.addDays(today(), pweek * 7 + 7));
+  return `<div class="card" data-swipe><h2>Mon planning</h2>${seg('pview', [['week', 'Semaine'], ['month', 'Mois']], pview)}
+    ${pview === 'week' ? vWeekPlan(plan) : vMonthPlan(plan)}</div>`;
 }
 
+/* La journée en cours, à confirmer d'un geste. */
+function nextShift(plan) {
+  for (let i = 1; i <= 21; i++) {
+    const d = C.addDays(today(), i), p = plan[d];
+    if (p && !p.off && L.dayKind(J, plan, d, today()) === 'plan') return { d, p };
+  }
+  return null;
+}
+function vToday() {
+  const t = today(), plan = sched(C.addDays(t, 21)), d = J.days[t], a = J.abs[t], p = plan[t], k = L.dayKind(J, plan, t, t), n = nextShift(plan);
+  const write = label => `<button data-a="workedon" data-d="${t}">${label}</button>`;
+  let kind = k, title, note, actions;
+  if (d) { kind = 'worked'; title = `${clockOf(d.s)} – ${clockOf(d.e)}`; note = `✓ Journée enregistrée · ${dur(C.worked(d))}`; actions = write('Modifier'); }
+  else if (a) { title = L.ABS[a.k]; note = 'Noté pour aujourd’hui'; actions = `<button data-a="daysheet" data-d="${t}">Changer</button>`; }
+  else if (k === 'plan' && p && !p.off) { title = `${p.s} – ${p.e}`; note = 'Votre service du jour'; actions = `<button class="main" data-a="todayplan">Confirmer</button>${write('Autre horaire')}`; }
+  else { title = k === 'holiday' ? L.holiday(t) : k === 'none' ? 'Hors contrat' : 'Repos'; note = 'Pas de service prévu'; actions = write('J’ai travaillé'); }
+  return `<div class="card today-card t-${kind}"><small>Aujourd’hui</small><b>${esc(title)}</b><p class="mut">${note}</p>
+    <div class="row">${actions}</div>
+    ${n ? `<p class="next">Prochain service : <b>${dlabel(n.d, { weekday: 'long', day: 'numeric' })}</b>, ${n.p.s} – ${n.p.e}</p>` : ''}</div>`;
+}
+function vTop() {
+  const u = !DEMO && Sync.user(), first = u && u.displayName ? u.displayName.trim().split(' ')[0] : '';
+  return `<div class="top"><img src="icon-180.png?v=19" alt=""><div><h1>Bonjour${first ? ' ' + esc(first) : ''}</h1><p class="mut">${cap(dlabel(today(), { weekday: 'long', day: 'numeric', month: 'long' }))}</p></div></div>`;
+}
+
+/* Les horaires prévus des quatre prochaines semaines, pour l'agenda du téléphone. */
+function planIcs() {
+  const end = C.addDays(today(), 28), plan = sched(end), stamp = new Date().toISOString().replace(/[-:]|\.\d+/g, '');
+  const at = (date, time) => `${date.replace(/-/g, '')}T${time.replace(':', '')}00`;
+  const text = v => v.replace(/([\\,;])/g, '\\$1');
+  const events = [];
+  for (let d = today(); d <= end; d = C.addDays(d, 1)) {
+    const p = plan[d];
+    if (!p || p.off || L.dayKind(J, plan, d, today()) !== 'plan') continue;
+    events.push(['BEGIN:VEVENT', `UID:${J.id}-${d}@mes-heures`, `DTSTAMP:${stamp}`, `DTSTART:${at(d, p.s)}`, `DTEND:${at(p.e <= p.s ? C.addDays(d, 1) : d, p.e)}`,
+      `SUMMARY:${text('Travail · ' + jobName(J))}`, ...(J.cfg.client ? [`LOCATION:${text(J.cfg.client)}`] : []), 'END:VEVENT']);
+  }
+  return events.length ? ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Mes Heures//FR', ...events.flat(), 'END:VCALENDAR'].join('\r\n') + '\r\n' : '';
+}
+
+function vHome() {
+  const plan = sched(), inM = d => d.startsWith(month), t = C.totals(list(), plan, J.cfg, inM);
+  const net = C.netParts(t.basePaid, J.cfg).total, f = C.forecast(plan, J.cfg, inM), fnet = f.minutes ? C.netParts(f.base, J.cfg).total : 0;
+  const lv = L.leave(J, today()), nh = nextHolidays(today(), 1)[0];
+  return `${vTop()}${jobChip()}
+    ${imp || dimp ? vImport() : ''}
+    ${vToday()}
+    ${DEMO ? vDemoTips() : ''}
+    ${vTodo()}
+    <div class="hero"><div class="head"><small>Net à toucher · ${mlabel(month)}</small><button class="small" data-a="tab" data-t="sum">Détail</button></div>
+      <b>${eur(net)}</b><small>${dur(t.paid)} travaillées${t.unpaid ? ` · ${dur(t.unpaid)} sup non payées` : ''}</small>
+      ${fnet ? `<div class="bar"><i style="width:${Math.min(100, Math.round(net / fnet * 100))}%"></i></div><p><span>Prévu sur le mois entier</span><strong>${eur(fnet)}</strong></p>` : ''}</div>
+    ${vPlanning()}
+    ${imp || dimp ? '' : '<button class="big" style="width:100%;margin-top:12px" data-a="pickpdf">Ajouter un contrat ou une fiche de paie</button>'}
+    ${vGoal(net)}
+    <div class="card"><div class="head"><div><small class="mut">Prochain jour férié</small><div><b>${nh ? esc(dlabel(nh, { weekday: 'long', day: 'numeric', month: 'long' })) : '—'}</b></div><div class="mut">${nh ? esc(L.holiday(nh)) : ''}</div></div>
+      <button class="small" data-a="tab" data-t="leave">Congés</button></div>
+      ${lv.rate > 0 ? `<p class="mut" style="margin-top:10px">Congés restants : <b>${fr(lv.left)} jour${lv.left > 1 ? 's' : ''}</b></p>` : ''}</div>
+    ${planIcs() ? '<button class="big" style="width:100%;margin-top:12px" data-a="planics">Mettre mes horaires dans mon agenda</button>' : ''}
+    ${installEvt ? '<button class="big" style="width:100%;margin-top:12px" data-a="install">Installer l’appli sur ce téléphone</button>' : ''}`;
+}
 /* La fiche d'un jour : ce que l'on peut y faire. */
 function vSheet() {
   const plan = sched(sheet), k = L.dayKind(J, plan, sheet, today()), p = plan[sheet], d = J.days[sheet], h = L.holiday(sheet);
@@ -864,7 +916,7 @@ const blank = () => ({ kind: 'interim', job: '', client: '', rate: '', week: '35
 let N = null;
 function vNew() {
   const f = (k, label, type, hint) => `<label>${label}<input data-new="${k}" type="${type}" ${type === 'number' ? 'step="any" min="0" inputmode="decimal"' : ''} placeholder="${hint || ''}" value="${esc(N[k])}"></label>`;
-  return `${J ? '<h1>Nouveau contrat</h1>' : '<div class="welcome"><img class="logo" src="icon-180.png" alt=""><h1>Mes Heures</h1><p class="mut">Notez vos horaires le soir, voyez votre salaire et vos heures sup.</p></div>'}
+  return `${J ? '<h1>Nouveau contrat</h1>' : '<div class="welcome"><img class="logo" src="icon-180.png?v=19" alt=""><h1>Mes Heures</h1><p class="mut">Notez vos horaires le soir, voyez votre salaire et vos heures sup.</p></div>'}
     ${J ? '' : Sync.user() ? vAccount() : '<button class="link" style="color:var(--acc)" data-a="gate">Se connecter avec Google</button>'}
     ${vImport()}
     <div class="card"><h2>${imp ? 'Ou saisissez à la main' : 'Votre travail'}</h2>${seg('nkind', Object.entries(C.KINDS).map(([k, v]) => [k, v.label]), N.kind)}
@@ -927,6 +979,7 @@ function download(name, text, type) {
 function redraw() { const y = scrollY; render(); scrollTo(0, y); }
 function goto(t) {
   sheet = null;
+  if (t === 'home' && pview === 'week') month = today().slice(0, 7);
   if (t !== 'now') { tab = t; render(); }
   else { open(today()); if (J && J.cfg.entry === 'week') { sub.now = 'week'; render(); } }
   scrollTo(0, 0);
@@ -942,7 +995,58 @@ function markLeave(from, to) {
   edit();
 }
 let acctErr = '';
+/* Après une confirmation : un message, et un bouton pour revenir en arrière. */
+let toastTimer = 0, undoLast = null;
+function toast(msg, undo) {
+  const box = $('#toast');
+  undoLast = undo;
+  box.innerHTML = `<span>${esc(msg)}</span><button data-a="undo">Annuler</button>`;
+  box.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { box.hidden = true; undoLast = null; }, 6000);
+  if (navigator.vibrate) navigator.vibrate(15);
+}
+function undoable(msg, run) {
+  const job = J, before = JSON.parse(JSON.stringify({ d: job.days, a: job.abs }));
+  run();
+  const dates = [...new Set([before.d, before.a, job.days, job.abs].flatMap(Object.keys))]
+    .filter(x => JSON.stringify([before.d[x], before.a[x]]) !== JSON.stringify([job.days[x], job.abs[x]]));
+  if (!dates.length) return;
+  toast(msg, () => {
+    const now = Date.now();
+    for (const x of dates) {
+      delete job.days[x]; delete job.abs[x]; job.del[x] = now;
+      if (before.d[x]) job.days[x] = { ...before.d[x], mod: now + 1 };
+      if (before.a[x]) job.abs[x] = { ...before.a[x], mod: now + 1 };
+    }
+    job.mod = now; save();
+    if (tab === 'now') open(sel); else redraw();
+  });
+}
+const UNDOABLE = { todayplan: 'Journée confirmée', fillmiss: 'Jours confirmés', saveday: 'Journée enregistrée', saveweek: 'Semaine confirmée', mark: 'C’est noté', del: 'Journée supprimée' };
+
+/* Android propose d'installer l'appli : on garde la proposition pour un bouton. */
+let installEvt = null;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; if (tab === 'home' && !N && !demoState && !gate()) redraw(); });
+
+/* Glisser le planning du doigt change de semaine ou de mois. */
+let touch = null;
+addEventListener('touchstart', e => { touch = e.target.closest('[data-swipe]') ? [e.touches[0].clientX, e.touches[0].clientY] : null; }, { passive: true });
+addEventListener('touchend', e => {
+  if (!touch) return;
+  const dx = e.changedTouches[0].clientX - touch[0], dy = e.changedTouches[0].clientY - touch[1];
+  touch = null;
+  if (Math.abs(dx) < 60 || Math.abs(dx) < 1.5 * Math.abs(dy)) return;
+  const n = dx < 0 ? 1 : -1;
+  if (pview === 'week') A.hweek({ dataset: { n: n * 7 } }); else A.month({ dataset: { n } });
+}, { passive: true });
+
 const A = {
+  undo: () => { const u = undoLast; $('#toast').hidden = true; undoLast = null; if (u) u(); },
+  workedon: el => { extraDay = el.dataset.d; open(el.dataset.d); scrollTo(0, 0); },
+  pview: el => { pview = el.dataset.v; if (pview === 'week') month = today().slice(0, 7); redraw(); },
+  planics: () => download('mes-horaires.ics', planIcs(), 'text/calendar'),
+  install: () => { const e = installEvt; installEvt = null; if (e) e.prompt(); redraw(); },
   signout: async () => { if (await Sync.flush() || confirm('Des modifications ne sont pas encore envoyées. Se déconnecter quand même ? Elles restent sur cet appareil.')) { localStorage.removeItem(ENTRY_KEY); Sync.signOut(); } },
   google: () => Sync.signIn(),
   demo: () => { localStorage.setItem('mes-heures-demo', '1'); localStorage.removeItem('mes-heures-essai'); location.reload(); },
@@ -1050,7 +1154,7 @@ const A = {
     touched();
   },
   mode: el => { mode = el.dataset.v; touched(); },
-  del() { if (confirm('Supprimer cette journée ?')) { J.del[sel] = Date.now(); delete J.days[sel]; edit(); open(sel); } },
+  del() { J.del[sel] = Date.now(); delete J.days[sel]; edit(); open(sel); },
   saveday() {
     const d = draft(); if (!d) return;
     const now = Date.now(); d.mod = now + 1;
@@ -1058,7 +1162,7 @@ const A = {
     J.days[sel] = d; edit(); dirty = false; redraw();
   },
   workrest: () => { extraDay = sel; redraw(); },
-  pweek: el => { pweek += +el.dataset.n / 7; redraw(); },
+  hweek: el => { pweek += +el.dataset.n / 7; redraw(); },
   wk: el => { sel = C.addDays(sel, +el.dataset.n); redraw(); },
   goweek: el => { tab = 'now'; sub.now = 'week'; sel = (el && el.dataset.w) || today(); render(); scrollTo(0, 0); },
   saveweek() {
@@ -1123,7 +1227,12 @@ const A = {
   export: () => download(`mes-heures-${today()}.json`, JSON.stringify(DB), 'application/json'),
   import: () => $('#file').click()
 };
-document.addEventListener('click', e => { const el = e.target.closest('[data-a]'); if (el) A[el.dataset.a](el); });
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-a]');
+  if (!el) return;
+  const msg = UNDOABLE[el.dataset.a];
+  if (msg && J) undoable(msg, () => A[el.dataset.a](el)); else A[el.dataset.a](el);
+});
 document.addEventListener('input', e => {
   if (e.target.dataset.new) N[e.target.dataset.new] = e.target.value;
   else if (e.target.closest('#form')) touched();
@@ -1182,7 +1291,9 @@ document.addEventListener('change', async e => {
 });
 
 const VIEWS = { home: ['Accueil', vHome], now: ['Saisie', vNow], leave: ['Congés', vLeave], sum: ['Bilan', vSum], prof: ['Profil', vProf] };
+let shownTab = '';
 function render() {
+  if (tab !== shownTab) { shownTab = tab; const v = $('#view'); v.classList.remove('in'); void v.offsetWidth; v.classList.add('in'); }
   if (demoState) { $('#view').innerHTML = demoBar() + vDemoWait(); $('#nav').hidden = true; $('#sheet').hidden = true; return; }
   if (!J && !N) N = blank();
   if (gate()) {
