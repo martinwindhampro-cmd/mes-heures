@@ -252,11 +252,21 @@ function vRota() {
   return html;
 }
 const SYNC_TXT = { syncing: 'Synchronisation…', idle: 'À jour', wait: 'En attente de connexion, rien n’est perdu', loading: 'Chargement…' };
+/* Navigateur intégré à une autre appli (réseaux sociaux, WebView) : Google y bloque la connexion. */
+const embedded = () => /FBAN|FBAV|Instagram|LinkedInApp|Snapchat|TikTok|; wv[)]| Line[/]/.test(navigator.userAgent);
+/* Page de connexion à l'ouverture, tant qu'on ne s'est pas connecté ni choisi de continuer sans compte. */
+const ENTRY_KEY = 'mes-heures-entree';
+const gate = () => !localStorage.getItem(ENTRY_KEY) && !Sync.user();
+const acctShown = () => gate() || (!N && tab === 'prof' && sub.prof === 'account');
+const vGate = () => `<div class="welcome"><img class="logo" src="icon-180.png" alt=""><h1>Mes Heures</h1><p class="mut">Notez vos horaires le soir, voyez votre salaire et vos heures sup.</p></div>
+  ${vAccount()}
+  <button class="big" style="width:100%;margin-top:12px" data-a="skip">Continuer sans compte</button>
+  <p class="mut" style="text-align:center;margin-top:10px">Sans compte, tout reste sur votre appareil. Vous pourrez vous connecter plus tard dans Profil › Compte.</p>`;
 function vAccount() {
   const st = Sync.status(), u = Sync.user();
   if (st === 'off') return `<div class="card"><h2>Compte</h2><p class="mut">Connexion indisponible pour l’instant (hors ligne ?). L’appli fonctionne normalement sur cet appareil.</p></div>`;
   if (!u) return `<div class="card"><h2>Compte</h2><p class="mut" style="margin-bottom:10px">Connectez-vous avec Google pour retrouver vos heures sur tous vos appareils. Facultatif : une fois connecté, vos données sont stockées chez Google (Firebase), liées à votre compte, et vous seul y avez accès.</p>
-    <div id="gbtn" style="min-height:44px"></div>${acctErr ? `<p class="mut" style="margin-top:8px">Connexion impossible (${esc(acctErr)}).</p>` : ''}</div>`;
+    ${embedded() ? '<div class="alert" style="margin-bottom:10px">Vous êtes dans le navigateur intégré d’une autre appli : Google y refuse la connexion. Ouvrez ce lien dans Chrome ou Safari.</div>' : ''}<div id="gbtn" style="min-height:44px"></div>${acctErr ? `<p class="mut" style="margin-top:8px">Connexion impossible (${esc(acctErr)}).</p>` : ''}</div>`;
   return `<div class="card"><h2>Compte</h2><p style="margin-bottom:4px"><b>${esc(u.displayName || 'Connecté')}</b></p><p class="mut">${esc(u.email || '')}</p>
     <p class="mut" style="margin-top:8px">${SYNC_TXT[st] || ''}</p>
     <div class="row"><button data-a="signout">Se déconnecter</button></div>
@@ -734,6 +744,7 @@ let N = null;
 function vNew() {
   const f = (k, label, type, hint) => `<label>${label}<input data-new="${k}" type="${type}" ${type === 'number' ? 'step="any" min="0" inputmode="decimal"' : ''} placeholder="${hint || ''}" value="${esc(N[k])}"></label>`;
   return `${J ? '<h1>Nouveau contrat</h1>' : '<div class="welcome"><img class="logo" src="icon-180.png" alt=""><h1>Mes Heures</h1><p class="mut">Notez vos horaires le soir, voyez votre salaire et vos heures sup.</p></div>'}
+    ${J ? '' : Sync.user() ? vAccount() : '<button class="link" style="color:var(--acc)" data-a="gate">Se connecter avec Google</button>'}
     ${vImport()}
     <div class="card"><h2>${imp ? 'Ou saisissez à la main' : 'Votre travail'}</h2>${seg('nkind', Object.entries(C.KINDS).map(([k, v]) => [k, v.label]), N.kind)}
       <div class="stack" style="margin-top:12px">${f('job', 'Poste', 'text', 'Serveur, vendeuse, préparateur…')}${f('client', 'Entreprise (facultatif)', 'text')}</div>
@@ -743,7 +754,7 @@ function vNew() {
       <button class="main big" data-a="create">Commencer</button>
       ${J ? '<button class="link" data-a="cancel">Annuler</button>' : ''}</div>
     ${J ? '' : '<button class="link" style="color:var(--acc)" data-a="import">J’ai déjà une sauvegarde</button>'}
-    <p class="mut" style="text-align:center;margin-top:10px">Aucun compte : tout reste sur votre appareil.</p>`;
+    <p class="mut" style="text-align:center;margin-top:10px">Sans compte, tout reste sur votre appareil.</p>`;
 }
 
 /* ---------- Actions ---------- */
@@ -767,7 +778,9 @@ function markLeave(from, to) {
 }
 let acctErr = '';
 const A = {
-  signout: async () => { if (await Sync.flush() || confirm('Des modifications ne sont pas encore envoyées. Se déconnecter quand même ? Elles restent sur cet appareil.')) Sync.signOut(); },
+  signout: async () => { if (await Sync.flush() || confirm('Des modifications ne sont pas encore envoyées. Se déconnecter quand même ? Elles restent sur cet appareil.')) { localStorage.removeItem(ENTRY_KEY); Sync.signOut(); } },
+  skip: () => { localStorage.setItem(ENTRY_KEY, 'sans'); render(); scrollTo(0, 0); },
+  gate: () => { localStorage.removeItem(ENTRY_KEY); render(); scrollTo(0, 0); },
   delacct: async () => {
     if (!confirm('Supprimer votre compte et toutes vos données en ligne ? Les données de cet appareil sont conservées. Action définitive.')) return;
     try { await Sync.remove(); } catch { alert('Suppression impossible pour le moment. Déconnectez-vous, reconnectez-vous puis réessayez.'); }
@@ -958,30 +971,42 @@ document.addEventListener('change', async e => {
 const VIEWS = { home: ['Accueil', vHome], now: ['Saisie', vNow], leave: ['Congés', vLeave], sum: ['Bilan', vSum], prof: ['Profil', vProf] };
 function render() {
   if (!J && !N) N = blank();
+  if (gate()) {
+    $('#view').innerHTML = vGate(); $('#nav').hidden = true; $('#sheet').hidden = true;
+    Sync.button($('#gbtn'));
+    return;
+  }
   $('#view').innerHTML = N ? vNew() : VIEWS[tab][1]();
   $('#nav').hidden = !!N;
   $('#nav').innerHTML = Object.entries(VIEWS).map(([k, v]) => `<button data-a="tab" data-t="${k}" class="${k === tab ? 'on' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg>${v[0]}</button>`).join('');
   const box = $('#sheet');
   box.innerHTML = sheet && !N ? vSheet() : ''; box.hidden = !(sheet && !N);
   if (!N) preview();
-  if (tab === 'prof' && sub.prof === 'account' && !N) Sync.button($('#gbtn'));
+  if (acctShown()) Sync.button($('#gbtn'));
 }
 autoFill();
 open(today()); tab = 'home'; render();
 if (J) saveLocal();
 document.addEventListener('visibilitychange', () => { if (!document.hidden && autoFill() && !N && !(document.activeElement && document.activeElement.matches('input'))) redraw(); });
 Sync.init({
-  gsi: () => { if (tab === 'prof' && sub.prof === 'account' && !N) Sync.button($('#gbtn')); },
+  gsi: () => { if (acctShown()) Sync.button($('#gbtn')); },
   error: e => { acctErr = e; redraw(); },
-  status: () => { if (tab === 'prof' && !N && !(document.activeElement && document.activeElement.matches('input'))) redraw(); },
-  user: () => { if (tab === 'prof' && !N) redraw(); },
+  status: () => { if ((acctShown() || (tab === 'prof' && !N)) && !(document.activeElement && document.activeElement.matches('input'))) redraw(); },
+  user: u => {
+    const waiting = gate() || (!localStorage.getItem(ENTRY_KEY) && u);
+    if (u) localStorage.setItem(ENTRY_KEY, 'compte');
+    if (waiting || !J || (tab === 'prof' && !N)) redraw();
+  },
   snapshot: () => D.normalize(DB),
   remote(r) {
     const merged = r ? D.merge(D.normalize(DB), r) : D.normalize(DB);
     if (D.stable(D.sync(merged)) !== D.stable(D.sync(DB))) {
+      const first = !J;
       DB = { ...merged, current: merged.jobs.some(j => j.id === DB.current) ? DB.current : merged.current };
       J = DB.jobs.find(j => j.id === DB.current) || null; saveLocal();
-      if (!N && !(document.activeElement && document.activeElement.matches('input'))) redraw();
+      /* Première connexion sur un appareil vide : les contrats du compte arrivent, on quitte l'écran d'accueil. */
+      if (first && J && N) { N = null; imp = null; tab = 'home'; month = today().slice(0, 7); render(); }
+      else if (!N && !(document.activeElement && document.activeElement.matches('input'))) redraw();
     }
     return merged;
   }
