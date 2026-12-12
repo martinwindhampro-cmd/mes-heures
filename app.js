@@ -262,11 +262,12 @@ const vGate = () => `<div class="welcome"><img class="logo" src="icon-180.png" a
   ${vAccount()}
   <button class="big" style="width:100%;margin-top:12px" data-a="skip">Continuer sans compte</button>
   <p class="mut" style="text-align:center;margin-top:10px">Sans compte, tout reste sur votre appareil. Vous pourrez vous connecter plus tard dans Profil › Compte.</p>`;
+const GBUTTON = '<button class="gbtn" data-a="google"><i aria-hidden="true">G</i>Se connecter avec Google</button>';
 function vAccount() {
   const st = Sync.status(), u = Sync.user();
   if (st === 'off') return `<div class="card"><h2>Compte</h2><p class="mut">Connexion indisponible pour l’instant (hors ligne ?). L’appli fonctionne normalement sur cet appareil.</p></div>`;
   if (!u) return `<div class="card"><h2>Compte</h2><p class="mut" style="margin-bottom:10px">Connectez-vous avec Google pour retrouver vos heures sur tous vos appareils. Facultatif : une fois connecté, vos données sont stockées chez Google (Firebase), liées à votre compte, et vous seul y avez accès.</p>
-    ${embedded() ? '<div class="alert" style="margin-bottom:10px">Vous êtes dans le navigateur intégré d’une autre appli : Google y refuse la connexion. Ouvrez ce lien dans Chrome ou Safari.</div>' : ''}<div id="gbtn" style="min-height:44px"></div>${acctErr ? `<p class="mut" style="margin-top:8px">Connexion impossible (${esc(acctErr)}).</p>` : ''}</div>`;
+    ${embedded() ? '<div class="alert" style="margin-bottom:10px">Vous êtes dans le navigateur intégré d’une autre appli : Google y refuse la connexion. Ouvrez ce lien dans Chrome ou Safari.</div>' : ''}${Sync.returning() ? '<p class="mut"><b>Connexion en cours…</b></p>' : GBUTTON}${acctErr ? `<p class="mut" style="margin-top:8px">Connexion impossible (${esc(acctErr)}).</p>` : ''}</div>`;
   return `<div class="card"><h2>Compte</h2><p style="margin-bottom:4px"><b>${esc(u.displayName || 'Connecté')}</b></p><p class="mut">${esc(u.email || '')}</p>
     <p class="mut" style="margin-top:8px">${SYNC_TXT[st] || ''}</p>
     <div class="row"><button data-a="signout">Se déconnecter</button></div>
@@ -779,6 +780,7 @@ function markLeave(from, to) {
 let acctErr = '';
 const A = {
   signout: async () => { if (await Sync.flush() || confirm('Des modifications ne sont pas encore envoyées. Se déconnecter quand même ? Elles restent sur cet appareil.')) { localStorage.removeItem(ENTRY_KEY); Sync.signOut(); } },
+  google: () => Sync.signIn(),
   skip: () => { localStorage.setItem(ENTRY_KEY, 'sans'); render(); scrollTo(0, 0); },
   gate: () => { localStorage.removeItem(ENTRY_KEY); render(); scrollTo(0, 0); },
   delacct: async () => {
@@ -973,7 +975,6 @@ function render() {
   if (!J && !N) N = blank();
   if (gate()) {
     $('#view').innerHTML = vGate(); $('#nav').hidden = true; $('#sheet').hidden = true;
-    Sync.button($('#gbtn'));
     return;
   }
   $('#view').innerHTML = N ? vNew() : VIEWS[tab][1]();
@@ -982,14 +983,12 @@ function render() {
   const box = $('#sheet');
   box.innerHTML = sheet && !N ? vSheet() : ''; box.hidden = !(sheet && !N);
   if (!N) preview();
-  if (acctShown()) Sync.button($('#gbtn'));
 }
 autoFill();
 open(today()); tab = 'home'; render();
 if (J) saveLocal();
 document.addEventListener('visibilitychange', () => { if (!document.hidden && autoFill() && !N && !(document.activeElement && document.activeElement.matches('input'))) redraw(); });
 Sync.init({
-  gsi: () => { if (acctShown()) Sync.button($('#gbtn')); },
   error: e => { acctErr = e; redraw(); },
   status: () => { if ((acctShown() || (tab === 'prof' && !N)) && !(document.activeElement && document.activeElement.matches('input'))) redraw(); },
   user: u => {

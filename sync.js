@@ -22,10 +22,7 @@ const Sync = (() => {
       for (const src of SDK) await load(src);
       firebase.initializeApp(window.FIREBASE_CONFIG);
       auth = firebase.auth();
-      /* Prépare la fenêtre de connexion à l'avance : sans ça, la 1re ouverture arrive trop tard après le clic et le navigateur la bloque. */
-      auth.getRedirectResult().catch(() => {});
-      load('https://accounts.google.com/gsi/client').then(() => hooks.gsi && hooks.gsi()).catch(() => {});
-    } catch { setStatus('off'); return; }
+    } catch { back = null; setStatus('off'); return; }
     setStatus('out');
     auth.onAuthStateChanged(u => {
       user = u;
@@ -33,6 +30,7 @@ const Sync = (() => {
       hooks.user(u);
     });
     window.addEventListener('online', () => dirty && schedule(300));
+    finish();
   }
 
   function start(u) {
@@ -85,17 +83,45 @@ const Sync = (() => {
     return !dirty;
   }
 
-  /* Bouton officiel « Sign in with Google » : pas de fenêtre surgissante ouverte par l'appli, donc pas de blocage. */
-  let gisReady = false;
-  async function onCredential(r) {
-    try { await auth.signInWithCredential(firebase.auth.GoogleAuthProvider.credential(r.credential)); hooks.error(''); }
-    catch (e) { hooks.error(e.code || 'erreur'); }
+  /* Connexion en pleine page : on part chez Google puis on revient avec un jeton. Aucune fenêtre surgissante
+     ni bouton intégré, que beaucoup de téléphones bloquent sans rien dire. */
+  const PENDING = 'mes-heures-oauth';
+  const redirectUri = () => location.origin + location.pathname.replace(/index[.]html$/, '');
+  const random = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+  function signIn() {
+    const state = random(), nonce = random();
+    localStorage.setItem(PENDING, JSON.stringify({ state, nonce, at: Date.now() }));
+    location.assign('https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({
+      client_id: window.FIREBASE_CONFIG.clientId, redirect_uri: redirectUri(), response_type: 'id_token',
+      scope: 'openid email profile', state, nonce, prompt: 'select_account'
+    }));
   }
-  function button(el) {
-    if (!auth || !window.google || !google.accounts || !el) return false;
-    if (!gisReady) { google.accounts.id.initialize({ client_id: window.FIREBASE_CONFIG.clientId, callback: onCredential, use_fedcm_for_button: true }); gisReady = true; }
-    google.accounts.id.renderButton(el, { theme: 'filled_blue', size: 'large', text: 'signin_with', shape: 'pill', locale: 'fr', width: 260 });
-    return true;
+  /* Retour de Google : lu dès le chargement puis effacé de l'adresse. N'est accepté que s'il répond
+     à une demande faite ici il y a moins d'un quart d'heure (state et nonce). */
+  function readReturn() {
+    const p = new URLSearchParams(location.hash.slice(1));
+    if (!p.get('state') || !(p.get('id_token') || p.get('error'))) return null;
+    history.replaceState(null, '', location.pathname + location.search);
+    let wait = null;
+    try { wait = JSON.parse(localStorage.getItem(PENDING)); } catch {}
+    localStorage.removeItem(PENDING);
+    if (!wait || wait.state !== p.get('state') || Date.now() - wait.at > 900000) return { error: 'retour non reconnu, réessayez' };
+    if (p.get('error')) return p.get('error') === 'access_denied' ? null : { error: p.get('error') };
+    const token = p.get('id_token');
+    try { if (JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).nonce !== wait.nonce) throw 0; }
+    catch { return { error: 'retour non reconnu, réessayez' }; }
+    return { token };
+  }
+  let back = readReturn();
+  async function finish() {
+    if (!back) return;
+    let error = back.error || '';
+    if (back.token) {
+      try { await auth.signInWithCredential(firebase.auth.GoogleAuthProvider.credential(back.token)); }
+      catch (e) { error = e.code || 'erreur'; }
+    }
+    back = null;
+    hooks.error(error);
   }
   const signOut = () => auth.signOut();
 
@@ -107,5 +133,5 @@ const Sync = (() => {
     await user.delete();
   }
 
-  return { init, changed, flush, button, signOut, remove, status: () => status, user: () => user, pending: () => dirty };
+  return { init, changed, flush, signIn, returning: () => !!(back && back.token), signOut, remove, status: () => status, user: () => user, pending: () => dirty };
 })();
