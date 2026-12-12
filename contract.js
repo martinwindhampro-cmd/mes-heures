@@ -30,6 +30,17 @@
   };
   const nice = s => { s = clean(s).replace(/[\s,.;:\-]+$/, ''); return s === s.toUpperCase() ? s.charAt(0) + s.slice(1).toLowerCase() : s; };
 
+  /* Majorations selon la durée du contrat. Hôtels-cafés-restaurants : +10 % de 36 à 39 h, +20 % de 40 à 43 h, +50 % ensuite.
+     Ailleurs : +25 % de 36 à 43 h, +50 % ensuite. « inPct » majore les heures au-delà de 35 h déjà prévues au contrat. */
+  function majorations(week, hcr) {
+    if (week > 35) return { inPct: hcr ? 10 : 25, maj1: hcr ? 20 : 25, tier: Math.max(0, Math.round((43 - week) * 100) / 100), maj2: 50 };
+    if (week >= 34.9) return { inPct: 0, maj1: hcr ? 10 : 25, tier: hcr ? 4 : 8, maj2: hcr ? 20 : 50 };
+    return { inPct: 0, maj1: 10, tier: Math.round(week / 10), maj2: 25 };
+  }
+  const HCR = /h[ôo]tels?\s*,?\s*caf[ée]s?\s*,?\s*(?:et\s+)?restaurants?/i;
+  /* Nom d'entreprise : un chiffre final fait partie du nom (« SAS Machin 6 »). */
+  const company = s => { const n = clean(s).match(/\s(\d)$/); return title(s) + (n ? ' ' + n[1] : ''); };
+
   function parse(raw) {
     const text = String(raw || '').replace(/\r/g, '').replace(/[ \t]+/g, ' ');
     const flat = text.replace(/\n+/g, ' ').replace(/\s+/g, ' ');
@@ -63,6 +74,12 @@
     if (m && num(m[1]) > 200) { put('monthly', num(m[1])); const hm = num(m[2]); if (hm) {
         /* Un nombre d'heures mensuelles incohérent avec les heures hebdomadaires (erreur de lecture) est écarté. */
         const ok = !out.week || Math.abs(hm - out.week * 52 / 12) < 12;
+        /* Plus de 35 h : le salaire du mois contient déjà des heures majorées, à retirer pour retrouver le taux de base. */
+        if (ok && hm > 152 && out.week > 35) {
+          const p = majorations(out.week, HCR.test(flat)).inPct;
+          put('rate', Math.round(num(m[1]) / ((35 + (out.week - 35) * (1 + p / 100)) * 52 / 12) * 10000) / 10000);
+          Object.assign(out, majorations(out.week, HCR.test(flat)));
+        }
         put('rate', Math.round(num(m[1]) / (ok ? hm : out.week * 52 / 12) * 100) / 100);
         if (!out.week) put('week', Math.round(hm * 12 / 52 * 100) / 100);
       } }
@@ -78,6 +95,9 @@
     if (m) put('iccp', num(m[1]));
     else if (/dixi[èe]me de la r[ée]mun[ée]ration/i.test(flat)) put('iccp', 10);
     if (out.kind === 'interim') { put('ifm', 10); put('iccp', 10); }
+    /* Certains contrats excluent la prime de fin de contrat (job pendant les vacances scolaires, par exemple). */
+    if (/(?:n['’]ouvre pas droit|ne (?:donne|b[ée]n[ée]ficie)\w* pas)[^.]{0,80}indemnit[ée] de (?:fin de contrat|pr[ée]carit[ée])/i.test(flat)) out.ifm = 0;
+    m = first(re(`p[ée]riode d['’]essai.{0,160}?se terminera le\\s*${D_}`)); if (m) put('trial', 'jusqu’au ' + m[1]);
 
     /* Poste, entreprise, agence, lieu */
     /* « en qualité de X » : on saute celui du représentant légal (« agissant en qualité de Directeur ») */
@@ -128,6 +148,12 @@
       }
     }
 
+    /* En-tête mal lu : la ligne « SAS Machin » qui précède le numéro Siret. */
+    if (!out.client && out.kind !== 'interim') {
+      m = text.split(/siret/i)[0].match(/^[ \t]*((?:SAS|SARL|SASU|EURL|SCI|SNC)[ \t]+[A-ZÉ0-9][A-ZÉ0-9&' .\-]{1,40}?)[ \t]*$/m);
+      if (m) put('client', company(m[1]));
+    }
+
     /* Avantages et clauses utiles */
     const sentence = rx => { const k = text.match(rx); return k ? clean(k[0]).slice(0, 80) : ''; };
     const addPerk = (l, v) => { if (v && !perks.some(p => p.l === l)) perks.push({ l, v }); };
@@ -160,13 +186,42 @@
     }
     if (mo && /^\d{4}-(0[1-9]|1[0-2])/.test(mo)) put('month', mo.slice(0, 7));
     const amount = rx => { const k = flat.match(new RegExp(rx + '\\s*:?\\s*(?:eur|euros|€)?\\s*' + AMOUNT, 'i')); return k ? num(k[1]) : 0; };
+    const base = flat.match(/salaire de base\s*:?\s*(\d{1,3}[.,]\d{2})\s+(\d{1,3}[.,]\d{2,4})\s/i);
+    if (base && num(base[1]) < 400) { put('h', num(base[1])); put('rate', num(base[2])); }
     put('net', amount('net [àa] payer avant imp[ôo]t(?: sur le revenu)?') || amount('net pay[ée]') || amount('net [àa] payer'));
     put('brut', amount('(?:salaire|total) brut') || amount('brut'));
     const h = flat.match(/(?:heures? (?:normales?|travaill[ée]es?|pay[ée]es?)|nombre d'heures|salaire de base)\s*:?\s*(\d{1,3}[.,]\d{2})(?!\d)/i);
     if (h && num(h[1]) > 0 && num(h[1]) < 400) put('h', num(h[1]));
+    if (!Object.keys(out).length) return { found: out, score: 0 };
+    put('cotis', amount('total des cotisations(?: et contributions)?(?: salariales)?'));
+    /* Avantage en nature (repas pris) : compté dans le brut, repris ensuite sur le net. */
+    const nat = flat.match(/(?:AeN|avantages? en nature)[^\d\-]*\d{1,3}[.,]\d{2}\s+\d{1,3}[.,]\d{2,4}\s+(\d{1,4}[.,]\d{2})/i);
+    if (nat) put('nature', num(nat[1]));
+    /* Heures sup : lignes « nombre, taux, montant ». Celles déjà prévues au contrat (mensualisées) sont à part. */
+    let hs = 0, fixed = 0;
+    const rx = /heures? (?:suppl?[a-zé]*\.?|compl[a-zé]*\.?)([^0-9]{0,40}?(?:\d{1,3}\s*%[^0-9]{0,20})?)\s*(\d{1,3}[.,]\d{2})\s+\d{1,3}[.,]\d{2,4}\s+\d{1,4}[.,]\d{2}/gi;
+    let l;
+    while ((l = rx.exec(flat))) { if (/mensualis|structur/i.test(l[1])) fixed += num(l[2]); else hs += num(l[2]); }
+    if (out.rate) out.hs = Math.round(hs * 100) / 100;
+    if (out.h) put('week', Math.round((out.h + fixed) * 12 / 52 * 10) / 10);
+    /* Congés : acquis, pris, solde — retenus seulement si le calcul tombe juste. */
+    const cp = flat.match(/(\d{1,3}[.,]\d{2})\s+(\d{1,3}[.,]\d{2})\s+(-?\s?\d{1,3}[.,]\d{2})\s+net pay[ée]/i);
+    if (cp) {
+      const [a, b, c] = [num(cp[1]), num(cp[2]), num(cp[3])];
+      if (Math.abs(a - b - c) < 0.02) Object.assign(out, { cpAcq: a, cpTaken: b, cpLeft: c });
+    }
+    const entry = flat.match(/entr[ée]e\s*:?\s*(\d{2}\/\d{2}\/\d{4})/i) || flat.match(/(\d{2}\/\d{2}\/\d{4})\s+\d{1,2}\s*(?:mois|ans?)\b/i);
+    if (entry) put('entry', date(entry[1]));
+    const who = flat.match(/\b((?:SAS|SARL|SASU|EURL|SCI|SNC) [A-Z0-9][A-Z0-9&' .\-]{1,30}?)\s+\d{1,4},? (?:rue|avenue|bd|boulevard|place|chemin|route|impasse|all[ée]e)\b/i);
+    if (who) put('client', company(who[1]));
+    const job = flat.match(/emploi\s*:\s*([A-Za-zéèêà' \-]{4,40}?)\s+(?:statut|niveau|echelon|[ée]chelon|coefficient)/i)
+      || flat.match(/\b\d{13,15}\s+([A-Za-zéèêà' \-]{4,40}?)\s+(?:Employé|Cadre|Ouvrier|Agent de ma[îi]trise)/);
+    if (job && !/:/.test(job[1])) put('job', nice(job[1]));
+    if (HCR.test(flat)) put('convention', 'Hôtels, cafés, restaurants');
     return { found: out, score: Object.keys(out).length };
   }
+  const isSlip = raw => /bulletin\s+de\s+(?:salaire|paie|paye)|net\s+(?:[àa]\s+payer|pay[ée])/i.test(String(raw || '').replace(/\s+/g, ' '));
 
-  const C_ = { parse, slip, date };
+  const C_ = { parse, slip, date, isSlip, majorations };
   if (typeof module !== 'undefined') module.exports = C_; else root.CT = C_;
 })(this);

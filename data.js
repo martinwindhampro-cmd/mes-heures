@@ -32,7 +32,10 @@
     }
     for (const k in o.slips || {}) {
       const x = o.slips[k], n = v => Number.isFinite(v) && v >= 0 && v < 1e6 ? v : '';
-      if (/^\d{4}-\d{2}$/.test(k) && x) out.slips[k] = { h: n(x.h), brut: n(x.brut), net: n(x.net), mod: Number.isFinite(x.mod) ? x.mod : 0 };
+      if (/^\d{4}-\d{2}$/.test(k) && x) {
+        out.slips[k] = { h: n(x.h), brut: n(x.brut), net: n(x.net), mod: Number.isFinite(x.mod) ? x.mod : 0 };
+        for (const f of ['hs', 'nature', 'cotis', 'rate']) if (Number.isFinite(x[f]) && x[f] >= 0 && x[f] < 1e6) out.slips[k][f] = x[f];
+      }
     }
     if (Array.isArray(o.perks)) for (const p of o.perks.slice(0, 12)) if (p && typeof p.l === 'string' && typeof p.v === 'string') out.perks.push({ l: p.l.slice(0, 40), v: p.v.slice(0, 80) });
     for (const k in o.del || {}) if (DATE.test(k) && Number.isFinite(o.del[k])) out.del[k] = o.del[k];
@@ -54,6 +57,23 @@
       });
     }
     return out;
+  }
+
+  const bare = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  /* Le contrat auquel appartient une fiche de paie lue, ou null : mêmes dates, même entreprise, même durée. */
+  function slipJob(jobs, f, currentId) {
+    if (!f.month) return null;
+    const fits = j => {
+      const c = j.cfg;
+      if (c.from && c.from > f.month + '-31') return false;
+      if (c.to && c.to < f.month + '-01') return false;
+      if (f.client && c.client && bare(f.client) !== bare(c.client)) return false;
+      if (f.entry && c.from && Math.abs(Date.parse(f.entry) - Date.parse(c.from)) > 45 * 864e5) return false;
+      if (f.week && Math.abs(c.week - f.week) > 1 && Math.abs(Math.min(c.week, 35) - f.week) > 1) return false;
+      return true;
+    };
+    const ok = jobs.filter(fits);
+    return ok.find(j => j.id === currentId) || ok[0] || null;
   }
 
   /* L'ancien format (un seul contrat, à la racine) devient le premier contrat. */
@@ -116,6 +136,6 @@
   /* Ce qui est partagé entre appareils : tout sauf le contrat affiché. */
   const sync = st => ({ v: 2, gone: st.gone, jobs: st.jobs });
 
-  const D = { normalize, merge, stable, fromCloud, sync, newJob: cfg => job({ cfg }) };
+  const D = { normalize, merge, stable, fromCloud, sync, newJob: cfg => job({ cfg }), slipJob };
   if (typeof module !== 'undefined') module.exports = D; else root.D = D;
 })(this);

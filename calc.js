@@ -7,7 +7,7 @@
     place: '', convention: '', trial: '', monthly: 0, cpRate: 0, cpOpen: 0,
     entry: 'day', autoSince: '', remind: '', remindDow: 6,
     premOn: 0, nightFrom: '21:00', nightTo: '06:00', nightPct: 25, sunPct: 25, holPct: 100,
-    annual: 0, annualHours: 0, annualFrom: '',
+    inPct: 0, annual: 0, annualHours: 0, annualFrom: '',
     kmDay: 0, kmRate: 0, mealVal: 0, mealShare: 50, panier: 0, goal: 0
   };
   const KINDS = {
@@ -75,8 +75,38 @@
   function weekPay(minutes, cfg) {
     const h = minutes / 60, t = cfg.week;
     return cfg.rate * (Math.min(h, t)
+      + (cfg.inPct || 0) / 100 * Math.max(Math.min(h, t) - 35, 0)
       + (1 + cfg.maj1 / 100) * Math.min(Math.max(h - t, 0), cfg.tier)
       + (1 + cfg.maj2 / 100) * Math.max(h - t - cfg.tier, 0));
+  }
+
+  /* Salaire brut d'un mois complet payé au mois (heures majorées prévues au contrat comprises). */
+  const monthly = cfg => weekPay(cfg.week * 60, cfg) * 52 / 12;
+
+  /* Compare une fiche payée au mois avec le contrat et les heures saisies. Renvoie null si la fiche paie à l'heure.
+     Les heures sup sont comptées par semaine ; une semaine appartient au mois de son dimanche. */
+  function checkSlip(slip, days, cfg, month) {
+    const h = +slip.h;
+    if (cfg.kind === 'interim' || !(h > 0) || !(cfg.rate > 0)) return null;
+    if (Math.abs(h - Math.min(cfg.week, 35) * 52 / 12) >= 1 && Math.abs(h - cfg.week * 52 / 12) >= 1) return null;
+    const weeks = {};
+    let entries = 0;
+    for (const d of days) {
+      const k = monday(d.date);
+      if (!addDays(k, 6).startsWith(month)) continue;
+      weeks[k] = (weeks[k] || 0) + worked(d); entries++;
+    }
+    let over = 0, overPay = 0;
+    for (const k in weeks) {
+      const extra = Math.max(0, weeks[k] - cfg.week * 60);
+      over += extra; overPay += weekPay(cfg.week * 60 + extra, cfg) - weekPay(cfg.week * 60, cfg);
+    }
+    const slipOver = Math.round((+slip.hs || 0) * 60);
+    const base = monthly(cfg), extraPay = over ? overPay * slipOver / over : slipOver / 60 * cfg.rate * (1 + cfg.maj1 / 100);
+    const partial = (cfg.from && cfg.from > month + '-01' && cfg.from.startsWith(month)) || (cfg.to && cfg.to.startsWith(month) && cfg.to < addDays(month + '-28', 3));
+    const expected = base + extraPay + (+slip.nature || 0);
+    const gap = slip.brut === '' || slip.brut === undefined || partial ? null : Math.round((slip.brut - expected) * 100) / 100;
+    return { entries, over, overPay, slipOver, base, expected, gap, partial: !!partial };
   }
 
   function money(basePay, cfg) {
@@ -155,6 +185,6 @@
     return Object.assign(out, manual);
   }
 
-  const C = { DEFAULTS, KINDS, iso, parse, addDays, monday, worked, planMinutes, base, split, weekPay, money, netParts, totals, forecast, premium, manual, rotaIndex, schedule };
+  const C = { DEFAULTS, KINDS, iso, parse, addDays, monday, worked, planMinutes, base, split, weekPay, monthly, checkSlip, money, netParts, totals, forecast, premium, manual, rotaIndex, schedule };
   if (typeof module !== 'undefined') module.exports = C; else root.C = C;
 })(this);

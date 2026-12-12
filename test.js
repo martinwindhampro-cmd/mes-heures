@@ -259,26 +259,26 @@ Ci-après dénommé « l'employeur »,
 Et: M. DURAND Camille
 au titre d'un contrat à durée déterminée, à temps complet
 FONCTION ET ATTRIBUTIONS
-Le salarié sera embauché en qualité de Commis de salle, Niveau 2 Echelon 1 de la Convention Collective Hôtels, cafés, restaurants.
-DUREE DU CONTRAT : Le présent contrat prend effet le 27 juin 2026 et prendra fin automatiquement le 28 juillet 2026.
-PERIODE D'ESSAI Elle prend effet le 27 juin 2026
+Le salarié sera embauché en qualité de Vendeur, Niveau 1 Echelon 1 de la Convention Collective Hôtels, cafés, restaurants.
+DUREE DU CONTRAT : Le présent contrat prend effet le 15 juin 2026 et prendra fin automatiquement le 31 juillet 2026.
+PERIODE D'ESSAI Elle prend effet le 15 juin 2026
 LIEU DE TRAVAIL
 Le salarié exercera ses fonctions dans les locaux de la société situés à LYON.
 HORAIRES DE TRAVAIL actuellement 39 heures hebdomadaires.
 REMUNERATION
-- un Salaire mensuel fixé à 1996.96 euros bruts pour 169h
+- un Salaire mensuel fixé à 1850.00 euros bruts pour 169h
 Caisse de Prévoyance (et mutuelle) :
-SWISS LIFE PREVOYANCE rue Belgrand 92300 LEVALLOIS
+EXEMPLE PREVOYANCE rue du Test 69000 LYON
 Les salariés bénéficient de titres-restaurant pris en charge à 50 %.`;
 const cc = CT.parse(cddTxt);
-assert.deepStrictEqual([cc.found.kind, cc.found.from, cc.found.to, cc.found.week, cc.found.monthly, cc.found.rate], ['cdd', '2026-06-27', '2026-07-28', 39, 1996.96, 11.82]);
-assert.deepStrictEqual([cc.found.job, cc.found.client, cc.found.place, cc.found.convention], ['Commis de salle', 'SAS Le Bistrot', 'Lyon', 'Hôtels, cafés, restaurants']);
-assert.ok(cc.perks.some(p => p.l === 'Prévoyance / mutuelle' && /Swiss Life/.test(p.v)));
+assert.deepStrictEqual([cc.found.kind, cc.found.from, cc.found.to, cc.found.week, cc.found.monthly, cc.found.rate], ['cdd', '2026-06-15', '2026-07-31', 39, 1850, 10.8356]);
+assert.deepStrictEqual([cc.found.job, cc.found.client, cc.found.place, cc.found.convention], ['Vendeur', 'SAS Le Bistrot', 'Lyon', 'Hôtels, cafés, restaurants']);
+assert.ok(cc.perks.some(p => p.l === 'Prévoyance / mutuelle' && /Exemple/.test(p.v)));
 assert.ok(cc.perks.some(p => p.l === 'Titres-restaurant'));
 const cdi = CT.parse('CONTRAT A DUREE INDETERMINEE\nà compter du 01/09/2026\nSalaire brut mensuel : 2 150,00 euros pour 151,67 heures\nDurée hebdo 35').found;
 assert.deepStrictEqual([cdi.kind, cdi.from, cdi.to, cdi.monthly, cdi.rate], ['cdi', '2026-09-01', undefined, 2150, 14.18]);
-const bad = CT.parse('39 heures hebdomadaires '+String.fromCharCode(10)+'un Salaire mensuel fixé à 1996.96 euros bruts pour 469h').found;   // « 169h » mal lu
-assert.strictEqual(bad.rate, 11.82);
+const bad = CT.parse('39 heures hebdomadaires '+String.fromCharCode(10)+'un Salaire mensuel fixé à 1850.00 euros bruts pour 469h').found;   // « 169h » mal lu
+assert.strictEqual(bad.rate, 10.95);
 const clause = CT.parse('CONTRAT DE MISSION' + String.fromCharCode(10) + 'SECURITE : l entreprise utilisatrice (ci-apres : EU ) est astreinte a respecter le code' + String.fromCharCode(10) + 'Taux horaire de reference 12,510 Eur').found;
 assert.ok(!clause.client || !/astreinte|ci-apr/i.test(clause.client));
 assert.deepStrictEqual(CT.parse('Bonjour, voici une recette de tarte.').found, {});
@@ -337,5 +337,31 @@ const sp2 = CT.slip('Bulletin de paie du mois de Décembre 2026' + NL + 'Heures 
 assert.deepStrictEqual([sp2.month, sp2.h, sp2.brut, sp2.net], ['2026-12', 87.5, 1094.75, 861.2]);
 assert.deepStrictEqual(CT.slip('Une recette de tarte aux pommes').found, {});
 assert.deepStrictEqual(CT.slip('').found, {});
+
+/* ---- Salaire au mois avec heures majorées, contrat HCR, fiche détaillée (données inventées) ---- */
+const hcrTxt = ['E L lanés :', 'SAS EXEMPLE 4', '1 RUE DU TEST', '73000 VILLE', 'Siret : 00000000000000', 'contrat à durée déterminée', 'agissant en qualité de Directeur',
+  'embauché en qualité de Serveur, Niveau 1 de la Convention', 'Collective Hôtels, cafés, restaurants.', 'Le présent contrat prend effet le 6 juillet 2026 et prendra fin automatiquement le 31 août 2026.',
+  'l’horaire actuellement 39 heures', 'hebdomadaires.', 'un salaire mensuel fixé à 2048.80 euros bruts pour 169h', 'Ce contrat n’ouvre pas droit au bénéfice', 'de l’indemnité de fin de contrat.',
+  'Cette indemnité ne peut être inférieure au dixième de la rémunération totale brute.'].join(NL);
+const hcr = CT.parse(hcrTxt).found;
+assert.deepStrictEqual([hcr.client, hcr.week, hcr.rate, hcr.ifm, hcr.iccp, hcr.inPct, hcr.maj1, hcr.tier, hcr.maj2], ['SAS Exemple 4', 39, 12, 0, 10, 10, 20, 4, 50]);
+const hcfg = { ...C.DEFAULTS, kind: 'cdd', rate: 12, week: 39, inPct: 10, maj1: 20, tier: 4, maj2: 50 };
+near(C.monthly(hcfg), 2048.80);
+near(C.weekPay(40 * 60, hcfg) - C.weekPay(39 * 60, hcfg), 14.4);
+const full = CT.slip(['BULLETIN DE SALAIRE', 'Période : Septembre 2026', 'SAS EXEMPLE 4 1 RUE DU TEST', 'Convention collective :', 'Hôtels, cafés, restaurants', '000000000000000', 'Serveur', 'Employé', '14/09/2026', '1 mois',
+  'Salaire de base 65.00 12.0000 780.00', 'AeN nourriture (repas pris) 4.00 4.0000 16.00', 'Salaire brut 796.00', 'Total des cotisations et contributions 128.00 70.00', 'AeN nourriture (repas pris) - 4.00 4.0000 16.00',
+  'Net payé 652.00', '2.50', '1.00', '1.50', 'Net payé : 652.00 euros'].join(NL)).found;
+assert.deepStrictEqual([full.month, full.h, full.rate, full.week, full.brut, full.net, full.cotis, full.nature, full.hs], ['2026-09', 65, 12, 15, 796, 652, 128, 16, 0]);
+assert.deepStrictEqual([full.cpAcq, full.cpTaken, full.cpLeft, full.entry, full.client, full.job], [2.5, 1, 1.5, '2026-09-14', 'SAS Exemple 4', 'Serveur']);
+assert.ok(CT.isSlip('BULLETIN DE SALAIRE') && !CT.isSlip(hcrTxt));
+const pcfg = { ...C.DEFAULTS, kind: 'other', rate: 12, week: 15, maj1: 10, tier: 2, maj2: 25 };
+const chk = C.checkSlip(full, [], pcfg, '2026-09');
+assert.deepStrictEqual([chk.over, chk.slipOver, chk.gap, chk.entries], [0, 0, 0, 0]);
+const busy = ['07', '08'].map(n => day(`2026-09-${n}`, '08:00', '16:30'));           // 17 h pour un contrat de 15 h
+assert.deepStrictEqual([C.checkSlip(full, busy, pcfg, '2026-09').over, C.checkSlip({ ...full, h: 37 }, busy, pcfg, '2026-09')], [120, null]);
+const two_ = [D.newJob({ client: 'SAS Exemple 4', from: '2026-07-06', to: '2026-08-31', week: 39 }), D.newJob({ client: 'SAS Exemple 4', from: '2026-09-14', week: 15 })];
+assert.strictEqual(D.slipJob(two_, full), two_[1]);
+assert.strictEqual(D.slipJob(two_.slice(0, 1), full), null);
+assert.strictEqual(D.normalize({ jobs: [{ id: 'slip0001', slips: { '2026-09': { h: 65, brut: 1, net: 1, hs: 2, rate: 12 } } }] }).jobs[0].slips['2026-09'].hs, 2);
 
 console.log('TOUT EST OK');

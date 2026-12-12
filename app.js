@@ -372,9 +372,11 @@ function vPrem() {
 function vSlip(t) {
   const s = J.slips[month] || { h: '', brut: '', net: '' }, c = J.cfg;
   const inp = (k, label) => `<label>${label}<input data-slip="${k}" type="number" step="any" min="0" inputmode="decimal" value="${s[k]}"></label>`;
-  const head = `<div class="card"><h2>Ma fiche de paie · ${esc(mlabel(month))}</h2><p class="mut" style="margin-bottom:10px">Recopiez les trois chiffres de votre fiche : l’appli les compare à vos heures.</p>
+  const head = `<div class="card"><h2>Ma fiche de paie · ${esc(mlabel(month))}</h2><p class="mut" style="margin-bottom:10px">Ajoutez la fiche depuis l’accueil, ou recopiez ses chiffres ici : l’appli les compare à votre contrat et à vos heures.</p>
     <div class="row" style="margin-top:0">${inp('h', 'Heures payées')}${inp('brut', 'Brut €')}${inp('net', 'Net payé €')}</div>`;
   if (s.h === '' && s.brut === '' && s.net === '') return head + '</div>';
+  const chk = C.checkSlip(s, list(), c, month);
+  if (chk) return head + vMonthly(s, chk) + '</div>';
   const mine = C.money(t.basePaid, c).brut, loaded = (1 + c.ifm / 100) * (1 + c.iccp / 100), out = [];
   if (s.h !== '' && t.worked) {
     const gap = Math.round(s.h * 60) - t.paid;
@@ -395,6 +397,23 @@ function vSlip(t) {
     <tr><td>Net</td><td>${s.net === '' ? '—' : eur(s.net)}</td><td>${eur(C.netParts(t.basePaid, c).total)}</td></tr></table>
     ${out.map(([k, x]) => `<div class="${k === 'ok' ? 'pill ok' : 'alert'}" style="${k === 'ok' ? 'display:block;margin-top:10px;white-space:normal' : ''}">${x}</div>`).join('')}${fit}
     <p class="mut" style="margin-top:10px">Ces écarts sont des pistes, pas une preuve : seule la fiche fait foi. En cas de doute, montrez ce tableau à votre employeur.</p></div>`;
+}
+
+/* Salaire au mois : on compare le salaire au contrat, et les heures sup aux heures saisies. */
+function vMonthly(s, k) {
+  const out = [], line = (kind, text) => out.push([kind, text]);
+  if (!k.entries) line('warn', 'Aucune heure saisie ce mois : je vérifie le salaire, pas les heures sup.');
+  else if (k.over - k.slipOver >= 15) line('no', `Il manque ${dur(k.over - k.slipOver)} d’heures sup sur la fiche, soit environ ${eur(k.overPay * (1 - k.slipOver / k.over))} brut.`);
+  else if (k.slipOver - k.over >= 15) line('warn', `La fiche paie ${dur(k.slipOver - k.over)} d’heures sup de plus que vos saisies.`);
+  else line('ok', 'Heures sup : la fiche concorde avec vos saisies.');
+  if (k.partial) line('warn', 'Premier ou dernier mois du contrat : le salaire n’est pas comparé.');
+  else if (k.gap !== null && Math.abs(k.gap) > Math.max(2, k.expected * 0.01)) line(k.gap < 0 ? 'no' : 'warn', `Le brut est ${k.gap < 0 ? 'inférieur' : 'supérieur'} de ${eur(Math.abs(k.gap))} à ce que prévoit le contrat.`);
+  else if (k.gap !== null) line('ok', 'Salaire brut conforme au contrat.');
+  return `<table style="margin-top:12px"><tr><th></th><th>Fiche</th><th>Attendu</th></tr>
+    <tr><td>Brut</td><td>${s.brut === '' ? '—' : eur(s.brut)}</td><td>${eur(k.expected)}</td></tr>
+    <tr><td>Heures sup</td><td>${dur(k.slipOver)}</td><td>${k.entries ? dur(k.over) : '—'}</td></tr></table>
+    ${out.map(([kind, x]) => `<div class="${kind === 'ok' ? 'pill ok' : 'alert'}" style="${kind === 'ok' ? 'display:block;margin-top:10px;white-space:normal' : ''}">${x}</div>`).join('')}
+    <p class="mut" style="margin-top:10px">Ces écarts sont des pistes, pas une preuve : seule la fiche fait foi.</p>`;
 }
 
 /* ---------- Compteur d'heures ---------- */
@@ -483,31 +502,34 @@ function vExport() {
 }
 
 /* ---------- Papiers (coffre à documents) ---------- */
-let docs = [], docsFor = '', dtype = 'paie', dimp = null;
+let docs = [], docsFor = '', dimp = null;
 async function loadDocs() {
   try { docs = await Vault.list(J.id); docErr = ''; } catch { docs = []; docErr = 'Le coffre n’est pas disponible sur ce navigateur (navigation privée ?).'; }
   if (tab === 'prof' && sub.prof === 'docs' && !N) redraw();
 }
 let docErr = '';
-const DTYPES = [['paie', 'Fiche de paie'], ['contrat', 'Contrat'], ['autre', 'Autre']];
-const DTXT = {
-  paie: 'L’appli lit le mois, les heures, le brut et le net de la fiche, puis remplit le contrôle de paie du Bilan. Vous relisez avant d’enregistrer.',
-  contrat: 'Le contrat est lu comme dans « Contrat », puis gardé ici.',
-  autre: 'Le fichier est simplement gardé ici : attestation, certificat, courrier…'
-};
 const sizeOf = n => n > 1e6 ? fr(Math.round(n / 1e5) / 10) + ' Mo' : Math.max(1, Math.round(n / 1024)) + ' Ko';
-function vDocForm() {
-  if (!dimp) return `<div class="card"><h2>Ajouter un document</h2>${seg('dtype', DTYPES, dtype)}<p class="mut" style="margin-top:10px">${DTXT[dtype]}</p>
-    <button class="main big" data-a="pickdoc">Choisir un PDF ou une photo</button></div>`;
-  if (dimp.busy) return `<div class="card"><h2>Lecture en cours…</h2><p class="mut">${esc(dimp.msg)}</p><div class="bar"><i style="width:${Math.round(dimp.pct * 100)}%"></i></div></div>`;
-  if (dimp.err) return `<div class="card"><h2>Ajout impossible</h2><p class="mut">${esc(dimp.err)}</p><button data-a="dropdoc" style="width:100%;margin-top:12px">Fermer</button></div>`;
-  const f = dimp.found, empty = !Object.keys(f).length;
+/* La fiche de paie lue, à confirmer d'un seul bouton. */
+function vSlipCard() {
+  const f = dimp.found, j = D.slipJob(DB.jobs, f, DB.current);
+  const empty = !f.h && !f.brut && !f.net;
   const inp = (id, label, v) => `<label>${label}<input id="${id}" type="number" step="any" min="0" inputmode="decimal" value="${v === undefined ? '' : v}"></label>`;
-  return `<div class="card"><h2>Fiche de paie lue</h2><p class="mut" style="margin-bottom:10px">${empty ? 'Je n’ai rien pu lire : remplissez à la main, ou enregistrez seulement le fichier.' : 'Relisez les chiffres, corrigez si besoin.'}${dimp.ocr && !empty ? ' Document scanné : vérifiez bien.' : ''}</p>
+  const info = [f.client && ['Employeur', esc(f.client)], f.rate && ['Taux horaire brut', `${fr(f.rate)} €`], f.week && ['Heures par semaine', `${fr(f.week)} h`],
+    f.hs !== undefined && ['Heures sup payées', dur(f.hs * 60)], f.cpLeft !== undefined && ['Congés : acquis / pris / solde', `${fr(f.cpAcq)} / ${fr(f.cpTaken)} / ${fr(f.cpLeft)}`]].filter(Boolean);
+  const where = j ? `Elle ira dans « ${esc(jobName(j))}${j.cfg.client ? ' · ' + esc(j.cfg.client) : ''} » et mettra à jour son taux et son net.` : 'Aucun de vos contrats ne correspond à cette fiche : l’appli en crée un d’après elle.';
+  return `<div class="card"><h2>Fiche de paie lue</h2><p class="mut" style="margin-bottom:10px">${empty ? 'Je n’ai rien pu lire : remplissez à la main.' : where}${dimp.ocr && !empty ? ' Document scanné : vérifiez bien.' : ''}</p>
     <div class="row" style="margin-top:0"><label>Mois<input id="d-month" type="month" value="${esc(f.month || today().slice(0, 7))}"></label></div>
     <div class="row">${inp('d-h', 'Heures payées', f.h)}${inp('d-brut', 'Brut €', f.brut)}${inp('d-net', 'Net payé €', f.net)}</div>
-    <button class="main big" data-a="savedoc">Enregistrer</button><button class="link" style="color:var(--mut)" data-a="dropdoc">Annuler</button></div>`;
+    ${info.length ? `<table style="margin-top:12px">${info.map(([a, b]) => `<tr><td>${a}</td><td><b>${b}</b></td></tr>`).join('')}</table>` : ''}
+    <button class="main big" data-a="savedoc">Enregistrer et comparer</button><button class="link" style="color:var(--mut)" data-a="dropdoc">Annuler</button></div>`;
 }
+/* Un contrat créé d'après une fiche de paie, quand aucun ne lui correspond. */
+function jobFromSlip(f, m) {
+  const week = f.week || 35;
+  return D.newJob({ kind: 'other', ifm: 0, iccp: 0, cpRate: 2.5, job: f.job || '', client: f.client || '', convention: f.convention || '', from: f.entry || m + '-01',
+    rate: f.rate || 0, week, dayBase: Math.round(week / 5 * 60), ...CT.majorations(week, !!f.convention) });
+}
+const vDocForm = () => `${vImport()}<button class="link" style="color:var(--mut)" data-a="pickother">Garder un autre fichier (attestation, courrier…)</button>`;
 function vDocs() {
   if (docsFor !== J.id) { docsFor = J.id; loadDocs(); }
   const label = d => d.type === 'paie' ? `Fiche de paie · ${esc(cap(mlabel(d.month)))}` : d.type === 'contrat' ? 'Contrat' + (d.month ? ` · ${esc(cap(mlabel(d.month)))}` : '') : esc(d.name);
@@ -519,19 +541,11 @@ function vDocs() {
   return `${vDocForm()}${docErr ? `<div class="alert">${esc(docErr)}</div>` : ''}${groups || (docErr ? '' : '<div class="card empty">Aucun document pour l’instant.</div>')}
     <p class="mut" style="margin-top:12px">Les fichiers restent sur cet appareil : ils ne sont pas envoyés à votre compte. Gardez-en aussi une copie ailleurs.</p>`;
 }
+/* Fichier simplement gardé dans le coffre. */
 async function addDoc(file) {
-  if (file.size > 15e6) { dimp = { err: 'Ce fichier dépasse 15 Mo.' }; return redraw(); }
-  if (dtype === 'contrat') { sub.prof = 'contract'; docsFor = ''; return readPdf(file); }
-  if (dtype === 'autre') {
-    try { await Vault.add({ jobId: J.id, type: 'autre', name: file.name.slice(0, 80), month: today().slice(0, 7) }, file); } catch { docErr = 'Enregistrement impossible (espace plein ?).'; }
-    return loadDocs();
-  }
-  dimp = { busy: true, msg: 'Ouverture…', pct: 0.02 }; redraw();
-  try {
-    const r = await PDFRead.read(file, (msg, pct) => { dimp = { busy: true, msg, pct }; if (tab === 'prof' && sub.prof === 'docs') redraw(); });
-    dimp = { file, found: CT.slip(r.text).found, ocr: r.ocr };
-  } catch { dimp = { file, found: {} }; }
-  redraw();
+  if (file.size > 15e6) { docErr = 'Ce fichier dépasse 15 Mo.'; return redraw(); }
+  try { await Vault.add({ jobId: J.id, type: 'autre', name: file.name.slice(0, 80), month: today().slice(0, 7) }, file); } catch { docErr = 'Enregistrement impossible (espace plein ?).'; }
+  loadDocs();
 }
 
 /* ---------- Accueil : calendrier du mois ---------- */
@@ -558,6 +572,7 @@ function vHome() {
   return `${jobChip()}<h1>Accueil</h1>
     <div class="hero"><small>Net payé · ${mlabel(month)}</small><b>${eur(net)}</b><small>${dur(t.paid)} travaillées${t.unpaid ? ` · ${dur(t.unpaid)} sup non payées` : ''}</small>
       ${fnet ? `<p><span>Prévu sur le mois entier</span><strong>${eur(fnet)}</strong></p>` : ''}</div>
+    ${imp || dimp ? vImport() : '<button class="big" style="width:100%;margin-top:12px" data-a="pickpdf">Ajouter un contrat ou une fiche de paie</button>'}
     ${vGoal(net)}${vTodo()}
     <div class="card">${monthNav()}<div class="cal-head">${head}</div><div class="cal-grid">${grid}</div>
       <div class="legend">${LEGEND.map(([k, l]) => `<span><i class="dot k-${k}"></i>${l}</span>`).join('')}</div>
@@ -632,24 +647,27 @@ function vHist() {
 }
 
 /* ---------- Lecture d'un contrat PDF ---------- */
-const FOUND_LABELS = { kind: 'Type de contrat', job: 'Poste', client: 'Entreprise', agency: 'Agence', place: 'Lieu', from: 'Début', to: 'Fin', flex: 'Souplesse jusqu’au', week: 'Heures par semaine', rate: 'Taux horaire brut', monthly: 'Salaire mensuel brut', ifm: 'Prime de fin de contrat', iccp: 'Congés payés', trial: 'Période d’essai', convention: 'Convention collective' };
+const FOUND_LABELS = { kind: 'Type de contrat', job: 'Poste', client: 'Entreprise', agency: 'Agence', place: 'Lieu', from: 'Début', to: 'Fin', flex: 'Souplesse jusqu’au', week: 'Heures par semaine', inPct: 'Heures au-delà de 35 h', rate: 'Taux horaire brut', monthly: 'Salaire mensuel brut', ifm: 'Prime de fin de contrat', iccp: 'Congés payés', trial: 'Période d’essai', convention: 'Convention collective' };
 function foundValue(k, v) {
   if (k === 'kind') return C.KINDS[v].label;
   if (['from', 'to', 'flex'].includes(k)) return dlabel(v, { day: 'numeric', month: 'long', year: 'numeric' });
   if (k === 'rate') return `${String(v).replace('.', ',')} €/h`;
   if (k === 'monthly') return eur(v);
   if (k === 'week') return `${String(v).replace('.', ',')} h`;
+  if (k === 'inPct') return `payées +${v} %, comprises au salaire`;
   if (k === 'ifm' || k === 'iccp') return `${v} %`;
   return String(v);
 }
 /* Un contrat déjà dans l'appli qui ressemble à celui lu (même entreprise, ou mêmes dates). */
 function sameJob(f) {
   const n = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-  return DB.jobs.find(j => (f.client && n(j.cfg.client) && n(j.cfg.client) === n(f.client)) || (f.from && j.cfg.from === f.from && (!f.to || j.cfg.to === f.to))) || null;
+  const overlaps = c => (!f.from || !c.to || f.from <= c.to) && (!f.to || !c.from || f.to >= c.from);
+  return DB.jobs.find(j => (f.client && n(j.cfg.client) && n(j.cfg.client) === n(f.client) && overlaps(j.cfg)) || (f.from && j.cfg.from === f.from && (!f.to || j.cfg.to === f.to))) || null;
 }
 function vImport() {
-  if (!imp) return `<div class="card"><h2>Lire mon contrat</h2><p class="mut" style="margin-bottom:10px">Déposez votre contrat en PDF (même un scan) : l’appli repère le type, l’entreprise, le lieu, le taux, les dates et les avantages. La lecture se fait sur votre téléphone, le fichier n’est envoyé nulle part.</p>
-    <button class="main big" style="margin-top:0" data-a="pickpdf">Choisir un PDF</button></div>`;
+  if (dimp) return vSlipCard();
+  if (!imp) return `<div class="card"><h2>Ajouter un contrat ou une fiche de paie</h2><p class="mut" style="margin-bottom:10px">PDF ou photo : l’appli reconnaît le document et règle le reste toute seule. La lecture se fait sur votre appareil, le fichier n’est envoyé nulle part.</p>
+    <button class="main big" style="margin-top:0" data-a="pickpdf">Choisir un fichier</button></div>`;
   if (imp.busy) return `<div class="card"><h2>Lecture en cours…</h2><p class="mut">${esc(imp.msg)}</p><div class="bar" style="margin-top:12px"><i style="width:${Math.round(imp.pct * 100)}%"></i></div><p class="mut" style="margin-top:8px">Un scan peut prendre une minute la première fois.</p></div>`;
   if (imp.err) return `<div class="card"><h2>Lecture impossible</h2><p class="mut">${esc(imp.err)}</p><button data-a="dropimp" style="width:100%;margin-top:12px">Fermer</button></div>`;
   const f = imp.found, rows = Object.keys(FOUND_LABELS).filter(k => k in f).map(k => `<tr><td>${FOUND_LABELS[k]}</td><td>${esc(foundValue(k, f[k]))}</td></tr>`).join('');
@@ -665,7 +683,7 @@ function vImport() {
 /* Les réglages d'un contrat lu : seulement ce qui a été trouvé. */
 function patchFromFound(f) {
   const cfg = {};
-  for (const k of ['kind', 'job', 'client', 'agency', 'place', 'from', 'to', 'flex', 'rate', 'monthly', 'week', 'trial', 'convention']) if (k in f) cfg[k] = f[k];
+  for (const k of ['kind', 'job', 'client', 'agency', 'place', 'from', 'to', 'flex', 'rate', 'monthly', 'week', 'trial', 'convention', 'inPct', 'maj1', 'tier', 'maj2']) if (k in f) cfg[k] = f[k];
   const kind = C.KINDS[f.kind] ? f.kind : null;
   if (kind) Object.assign(cfg, { ifm: C.KINDS[kind].ifm, iccp: C.KINDS[kind].iccp, cpRate: C.KINDS[kind].cp });
   if ('ifm' in f) cfg.ifm = f.ifm;
@@ -678,14 +696,22 @@ function applyRota(job, f) {
   job.rota.on = true; job.rota.n = 1;
   job.rota.weeks[0] = { s: f.start, e: f.end, days: [true, true, true, true, true, false, false] };
 }
-async function readPdf(file) {
-  imp = { busy: true, msg: 'Ouverture…', pct: 0.02 }; redraw();
+const readingShown = () => !!N || tab === 'home' || (tab === 'prof' && (sub.prof === 'contract' || sub.prof === 'docs'));
+/* Un seul bouton pour les contrats et les fiches de paie : l'appli reconnaît le document. */
+async function readDoc(file) {
+  const show = () => { if (readingShown()) redraw(); };
+  dimp = null;
+  if (file.size > 15e6) { imp = { err: 'Ce fichier dépasse 15 Mo.' }; return show(); }
+  imp = { busy: true, msg: 'Ouverture…', pct: 0.02 }; show();
   try {
-    const r = await PDFRead.read(file, (msg, pct) => { imp = { busy: true, msg, pct }; if (tab === 'prof' && sub.prof === 'contract') redraw(); });
-    const p = CT.parse(r.text);
-    imp = p.score ? { found: p.found, perks: p.perks, score: p.score, ocr: r.ocr, file } : { err: 'Je n’ai reconnu aucun élément de contrat dans ce fichier. Est-ce bien un contrat de travail lisible ?' };
+    const r = await PDFRead.read(file, (msg, pct) => { imp = { busy: true, msg, pct }; show(); });
+    if (CT.isSlip(r.text)) { imp = null; dimp = { file, found: CT.slip(r.text).found, ocr: r.ocr }; }
+    else {
+      const p = CT.parse(r.text);
+      imp = p.score ? { found: p.found, perks: p.perks, score: p.score, ocr: r.ocr, file } : { err: 'Je n’ai reconnu ni contrat ni fiche de paie dans ce fichier. Est-il bien lisible ?' };
+    }
   } catch { imp = { err: 'Ce fichier ne peut pas être lu. Essayez un autre PDF, ou saisissez les informations à la main.' }; }
-  redraw();
+  show();
 }
 
 /* ---------- Profil ---------- */
@@ -693,7 +719,7 @@ const money_ = n => eur(Math.round(n * 100) / 100);
 function vSummary() {
   const c = J.cfg;
   if (!(c.rate > 0)) return '';
-  const monthlyBrut = c.rate * c.week * 52 / 12, real = c.rate * (1 + c.ifm / 100) * (1 + c.iccp / 100);
+  const monthlyBrut = C.monthly(c), real = c.rate * (1 + c.ifm / 100) * (1 + c.iccp / 100);
   const rows = [['Taux horaire brut', `${String(c.rate).replace('.', ',')} €`], ['Salaire brut mensuel (base)', money_(monthlyBrut)], ['Net mensuel estimé', money_(monthlyBrut * c.net / 100)]];
   if (c.ifm || c.iccp) rows.push([`Taux réel avec primes (+${c.ifm} % et +${c.iccp} %)`, `${real.toFixed(2).replace('.', ',')} €/h`], ['Net mensuel avec primes', money_(monthlyBrut * (1 + c.ifm / 100) * (1 + c.iccp / 100) * c.net / 100)]);
   const perks = J.perks.map((p, i) => `<tr><td>${esc(p.l)}<div class="mut">${esc(p.v)}</div></td><td><button class="small" data-a="rmperk" data-i="${i}">Retirer</button></td></tr>`).join('');
@@ -791,16 +817,25 @@ const A = {
   goprof: el => { sheet = null; tab = 'prof'; sub.prof = el.dataset.s; render(); scrollTo(0, 0); },
   annual: el => { J.cfg.annual = +el.dataset.v; edit(); redraw(); },
   pdf() { $('#report').innerHTML = reportHtml(month); window.print(); },
-  dtype: el => { dtype = el.dataset.v; redraw(); },
-  pickdoc: () => $('#doc').click(),
+  pickother: () => $('#doc').click(),
   dropdoc: () => { dimp = null; redraw(); },
   async savedoc() {
-    const month = $('#d-month').value, num = id => { const v = parseFloat($('#' + id).value); return v >= 0 ? v : ''; };
-    if (!/^[0-9]{4}-[0-9]{2}$/.test(month)) return;
-    const h = num('d-h'), brut = num('d-brut'), net = num('d-net'), file = dimp.file;
-    try { await Vault.add({ jobId: J.id, type: 'paie', name: file.name.slice(0, 80), month, h, brut, net }, file); } catch { docErr = 'Enregistrement impossible (espace plein ?).'; }
-    if (h !== '' || brut !== '' || net !== '') { const old = J.slips[month] || {}; J.slips[month] = { h: h !== '' ? h : old.h ?? '', brut: brut !== '' ? brut : old.brut ?? '', net: net !== '' ? net : old.net ?? '', mod: Date.now() }; edit(); }
-    dimp = null; loadDocs();
+    const m = $('#d-month').value, num = id => { const v = parseFloat($('#' + id).value); return v >= 0 ? v : ''; };
+    if (!/^[0-9]{4}-[0-9]{2}$/.test(m)) return;
+    const h = num('d-h'), brut = num('d-brut'), net = num('d-net'), file = dimp.file, f = { ...dimp.found, month: m };
+    if (h === '' && brut === '' && net === '') return;
+    let j = D.slipJob(DB.jobs, f, DB.current);
+    if (!j) { j = jobFromSlip(f, m); DB.jobs.push(j); }
+    /* Une fiche plus ancienne que d'autres déjà ajoutées ne change pas les réglages. */
+    if (!Object.keys(j.slips).some(x => x > m)) {
+      if (f.rate) j.cfg.rate = f.rate;
+      if (f.cotis && brut > f.cotis) j.cfg.net = Math.round((brut - f.cotis) / brut * 1000) / 10;
+    }
+    j.slips[m] = { h, brut, net, mod: Date.now() };
+    for (const k of ['hs', 'nature', 'cotis', 'rate']) if (f[k] !== undefined) j.slips[m][k] = f[k];
+    j.mod = Date.now(); useJob(j.id); save();
+    try { await Vault.add({ jobId: j.id, type: 'paie', name: file.name.slice(0, 80), month: m, h, brut, net }, file); } catch { docErr = 'Enregistrement impossible (espace plein ?).'; }
+    dimp = null; docsFor = ''; N = null; month = m; tab = 'sum'; sub.sum = 'month'; render(); scrollTo(0, 0);
   },
   async opendoc(el) {
     const blob = await Vault.file(el.dataset.i); if (!blob) return;
@@ -850,7 +885,7 @@ const A = {
       J.mod = Date.now();
     }
     if (imp.file) Vault.add({ jobId: J.id, type: 'contrat', name: imp.file.name.slice(0, 80), month: (f.from || '').slice(0, 7) }, imp.file).then(() => { docsFor = ''; }).catch(() => {});
-    save(); imp = null; N = null; month = today().slice(0, 7); sub.prof = 'contract'; redraw();
+    save(); imp = null; N = null; month = (J.cfg.to && J.cfg.to < today() && J.cfg.from ? J.cfg.from : today()).slice(0, 7); sub.prof = 'contract'; redraw();
   },
   pick: el => { const from = tab; open(el.dataset.d); if (from !== 'now') scrollTo(0, 0); },
   week: el => open(C.addDays(sel, +el.dataset.n)),
@@ -959,7 +994,7 @@ document.addEventListener('change', async e => {
   } else if (el.id === 'doc' && el.files[0]) {
     const file = el.files[0]; el.value = ''; addDoc(file);
   } else if (el.id === 'pdf' && el.files[0]) {
-    const file = el.files[0]; el.value = ''; readPdf(file);
+    const file = el.files[0]; el.value = ''; readDoc(file);
   } else if (el.id === 'file' && el.files[0]) {
     try {
       const next = D.normalize(JSON.parse(await el.files[0].text()));
